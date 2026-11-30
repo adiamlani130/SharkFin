@@ -23,6 +23,7 @@ ALLOWED_NEGATIVE_SHIFTS = {
     "sharkfin/catalyst_lab.py": 1,  # _forward: a signal's later return, used only to grade it
     "sharkfin/neuro_lab.py": 4,     # fitness targets: next opens a position is filled at and exits at
     "sharkfin/frontier.py": 3,      # forward paper record: the next open/close a frozen signal is filled at
+    "sharkfin/overnight_lab.py": 4,  # the night after a close-time decision; lead-lag's next-bar entry and exit opens
 }
 
 
