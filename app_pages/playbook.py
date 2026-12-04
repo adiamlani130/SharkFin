@@ -181,8 +181,9 @@ def backtest_summary(stt: dict, bench: dict, bench_name: str, key: str):
 
 
 SURVIVOR_NOTE = ("Stocks are only ranked and traded on days they were in the S&P 500 (point-in-time membership). "
-                 "Yahoo no longer has prices for some that left, usually takeovers and failures, so a little "
-                 "survivorship bias remains and the results may still run slightly high.")
+                 "Stocks Yahoo no longer serves come from SharkFin's saved price history (Alpaca's from 2016 on), so "
+                 "most takeovers and failures stay in; some that left before 2016 have no prices anywhere free, so a "
+                 "little survivorship bias remains in the 20-year test.")
 YEARS = {"10y": 10, "20y": 20}
 TECH_SURVIVOR_NOTE = ("Stocks are only traded on days they were in the S&P 500, but the tech list comes from today's "
                       "sector table, so tech names that have since left the index are missing (survivorship bias): "
@@ -195,7 +196,7 @@ def ld_backtest(years: str, cash: str, slots: int, cost_bps: float) -> dict:
     n = YEARS[years]
     period = data.yahoo_period(n)
     start = pd.Timestamp.now().normalize() - pd.DateOffset(years=n)
-    ohlcv = data.last_years(data.download_ohlcv(tuple(data.sp500_ever(start)), period=period), n)
+    ohlcv = data.last_years(data.point_in_time_ohlcv(tuple(data.sp500_ever(start)), period=period), n)
     if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
         raise ValueError("Couldn't download prices for the S&P 500 right now.")
     m = live.market_inputs(period)
@@ -206,7 +207,8 @@ def ld_backtest(years: str, cash: str, slots: int, cost_bps: float) -> dict:
     return leader_dip.walk_forward(ohlcv, m["spy"], cash=cash, tbill_yields=data.tbill_yields(period), slots=slots,
                                    cost_bps=cost_bps, rules="plus", vix=m["vix"] if len(m["vix"]) else None,
                                    sector_ret3=sr, members=members,
-                                   misses=live.dive_zone_misses(ohlcv["Close"].columns))
+                                   misses=live.dive_zone_misses(ohlcv["Close"].columns),
+                                   market_open=m["spy_open"] if len(m["spy_open"]) else None)
 
 
 def dive_zone_view():
@@ -441,10 +443,10 @@ def both_view():
         text_card("70% Dive Zone, 30% Tech Breakout Rider",
                   f"Over the last five years this mix made <b>{f['return']:.1%} a year</b> with a Sharpe of "
                   f"{f['sharpe']:.2f} and a worst drop of {abs(f['worst']):.0%} ({f['y2022']:+.1%} in 2022): smoother "
-                  f"than either alone, because the two only move together about half the time (correlation 0.56). "
-                  "Be clear about what that is: picked on 2006-21 data, the best mix was all Dive Zone, and re-picked "
-                  "every year it averaged about 85 / 15. The 30% in Breakout Rider is a growth tilt for catching the "
-                  "next AI-style wave, not something the older data asked for.", "")
+                  f"than either alone, because the two only move together about half the time (correlation 0.52). "
+                  "Be clear about what that is: picked on 2006-21 data, the best mix was 80 / 20, and re-picked "
+                  "every year it averaged about 85 / 15. The extra Breakout Rider is a growth tilt for catching the "
+                  "next AI-style wave, more than the older data asked for.", "")
     with b:
         steps_card("Running it", [
             "<b>After the close:</b> scan both strategies here or on Top Performers → Swing setups, and note each "

@@ -194,3 +194,48 @@ def test_engine_cash_returns_split_at_the_open():
     old = swing_engine.run(ohlc, buy, buy.astype(float), np.ones(6, bool), on + intra, max_days=2, slots=1,
                            cost_bps=0)
     assert old["equity"].iloc[1] == pytest.approx(1.1)  # the close-to-close shortcut counts it twice
+
+
+def test_money_set_aside_for_an_unfilled_buy_sits_out_of_spy_that_day():
+    """Cash policy: SPY is sold before the open to cover the day's limit buys. If the limit never fills, that money
+    waits in cash for the day (it goes back into SPY at the close), so it misses SPY's open-to-close move."""
+    idx = pd.bdate_range("2024-01-01", periods=4)
+    flat = pd.DataFrame({"X": 100.0}, index=idx)
+    ohlc = {"Open": flat, "High": flat, "Low": flat, "Close": flat}
+    buy = pd.DataFrame({"X": [True, False, False, False]}, index=idx)
+    limit = pd.DataFrame({"X": 90.0}, index=idx)  # never reached
+    on, intra = np.zeros(4), np.array([0, 0.10, 0, 0])
+    one = swing_engine.run(ohlc, buy, buy.astype(float), np.ones(4, bool), (on, intra), limit=limit, max_days=5,
+                           slots=2, cost_bps=0)
+    # half the account was set aside for the one order (2 slots): only the other half earns the 10%
+    assert one["equity"].iloc[1] == pytest.approx(1.05)
+    assert one["trades"].empty
+
+
+def test_vault_fills_missing_stocks_and_leaves_full_downloads_alone():
+    from sharkfin import vault
+
+    idx = pd.bdate_range("2020-01-01", periods=300)
+    mk = lambda v: pd.DataFrame(v, index=idx)
+    v = {f: mk({"GONE": np.linspace(10, 20, 300), "KEPT": np.full(300, 7.0)}) for f in vault.FIELDS}
+    dl = {f: mk({"AAA": np.linspace(50, 60, 300), "KEPT": np.full(300, 5.0)}) for f in vault.FIELDS}
+    dl["Close"].loc[idx[:-1], "GONE"] = np.nan  # Yahoo kept only the last quote
+    out = vault.fill(dl, vault=v)
+    assert out["Close"]["GONE"].notna().all() and out["Close"]["GONE"].iloc[0] == 10  # taken from the vault
+    assert (out["Close"]["KEPT"] == 5.0).all()  # a full download wins
+    assert set(out) == set(dl) and (out["Close"]["AAA"] == dl["Close"]["AAA"]).all()
+
+
+def test_broken_price_feeds_are_dropped_but_real_crashes_are_kept():
+    from sharkfin import vault
+
+    rng = np.random.default_rng(0)
+    idx = pd.bdate_range("2007-01-01", periods=500)
+    real = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, 500)))
+    crash = real.copy()
+    crash[300:] *= 0.3       # one real 70% collapse (a 2008-style failure)
+    crash[302:] *= 1.6       # and a big rebound
+    junk = real.copy()
+    junk[::17] *= 1.8        # a feed that spikes and snaps back over and over
+    close = pd.DataFrame({"REAL": real, "CRASH": crash, "JUNK": junk}, index=idx)
+    assert vault.broken_columns(close) == ["JUNK"]

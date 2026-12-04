@@ -62,6 +62,10 @@ def load(folder: str | Path) -> dict:
     panel = pickle.load(open(f / "sp500_ohlcv.pkl", "rb"))
     mk = pickle.load(open(f / "market.pkl", "rb"))
     panel = {k: v.astype(float).sort_index() for k, v in panel.items()}
+    from . import data as sd0, vault
+
+    # stocks Yahoo no longer serves come from the price vault; broken price feeds are dropped (Dec 2026 audit)
+    panel = vault.fill(panel, members=sd0.sp500_members(panel["Close"].index, panel["Close"].columns))
     dates = panel["Close"].index
     m = {k: v.sort_index() for k, v in mk.items()}
     close = m["Close"]
@@ -108,6 +112,7 @@ def rf_daily(d: dict) -> pd.Series:
 
 
 def dive_zone(d: dict, entry_ok: pd.Series | None = None, start=PICK[0], **kw) -> dict:
+    kw.setdefault("market_open", d["spy_open"])  # idle cash in SPY, traded at the open and close (Dec 2026)
     return ld.backtest(d["panel"], d["spy"], "spy_trend", d["tbill"], ld.SLOTS, COST_BPS, start=start, rules="plus",
                        vix=d["vix"], sector_ret3=d["sector_ret3"], members=d["members"], entry_ok=entry_ok, **kw)
 
