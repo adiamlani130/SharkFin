@@ -367,6 +367,7 @@ def publish_dive_zone(d: dict, ev: pd.DataFrame) -> dict:
     g = tr[pd.to_datetime(tr["Signal date"]).between(*GRADE)]
     w, l = g[g["Return"] > 0]["Return"], g[g["Return"] <= 0]["Return"]
     st = ld.backtest(d["panel"], d["spy"], "spy_trend", d["tbill"], ld.SLOTS, COST_BPS + 25, start=PICK[0], rules="plus",
+                     market_open=d["spy_open"],
                      vix=d["vix"], sector_ret3=d["sector_ret3"], members=d["members"], **kw)["returns"]
     br = out["tech_breakout_rider"]
     both = 0.7 * out["dive_zone"] + 0.3 * br

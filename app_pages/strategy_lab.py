@@ -396,7 +396,8 @@ def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: f
     period = data.yahoo_period(n)
     start = pd.Timestamp.now().normalize() - pd.DateOffset(years=n)
     syms_ = tuple(data.sp500_ever(start) if point_in_time else data.universe(universe))
-    ohlcv = data.last_years(data.download_ohlcv(syms_, period=period), n)
+    ohlcv = data.last_years(data.point_in_time_ohlcv(syms_, period=period) if point_in_time else
+                            data.download_ohlcv(syms_, period=period), n)
     if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
         raise ValueError("Couldn't download prices for the index right now.")
     mkt = data.market_history(period)
@@ -408,7 +409,8 @@ def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: f
     return leader_dip.walk_forward(ohlcv, mkt["Close"], cash=cash, tbill_yields=data.tbill_yields(period), slots=slots,
                                    cost_bps=cost_bps, rules=rules, vix=m["vix"] if len(m["vix"]) else None,
                                    sector_ret3=sr, members=members,
-                                   misses=live.dive_zone_misses(ohlcv["Close"].columns))
+                                   misses=live.dive_zone_misses(ohlcv["Close"].columns),
+                                   market_open=mkt["Open"] if "Open" in mkt else None)
 
 
 def leader_dip_tab():

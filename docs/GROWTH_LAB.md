@@ -1,5 +1,7 @@
 # Growth lab (Nov 2026)
 
+> **Dec 2026 correction** (`docs/AUDIT_2026_12.md`): Dive Zone's graded record is now 26.6% a year, Sharpe 1.14, worst drop 21.2% (pick window 17.2%, Sharpe 1.09). The re-run restores stocks Yahoo had dropped (price vault), removes broken price feeds (a bad Paramount feed had added fake 2025 wins) and trades idle SPY cash at the open and close. The numbers below are as first published.
+
 This is the research behind the November 2026 revamp. SharkFin is aimed at mid- to long-term growth investing,
 not day trading. Every number here comes from `python -m sharkfin.growth_lab .lab`. The tables it writes ship in
 `sharkfin/research_data/growth_lab/`, and the two strategies' daily returns ship in `growth_returns.csv`.

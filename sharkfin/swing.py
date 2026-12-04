@@ -21,10 +21,10 @@ MINE = "My Strategy Lab strategy"
 TEMPLATE_CHOICES: list[str] = []
 ABOUT = {
     LEADER_DIP: "SharkFin's researched default. Buys a sharp two-day drop in one of the S&P 500's strongest stocks "
-                "while the market is in an uptrend and sells into the bounce, usually within a week. 33% a year with a "
-                "1.40 Sharpe over the last 5 years in SharkFin's research (Strategy Playbook has the details).",
+                "while the market is in an uptrend and sells into the bounce, usually within a week. 27% a year with a "
+                "1.14 Sharpe over the last 5 years in SharkFin's research (Strategy Playbook has the details).",
     BREAKOUT: "SharkFin's researched tech trend system. Buys a tech leader breaking out to a new 20-day high while "
-              "QQQ is trending up, and rides it until its 21-day EMA crosses under the 50-day (about 2 months). 34% "
+              "QQQ is trending up, and rides it until its 21-day EMA crosses under the 50-day (about 2 months). 29% "
               "a year over the last 5 years in SharkFin's research, with bigger swings.",
     MINE: "The rules you saved from Strategy Lab → Build and test.",
 }

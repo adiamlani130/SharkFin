@@ -21,9 +21,10 @@ profits into the bounce, and keep the rest of the money working in SPY.
   above its 200-day the day before, and in T-bills otherwise.
 
 SharkFin's Nov 2026 re-run (``growth_lab.py``: point-in-time S&P 500 members, 0.1% cost per side), settings
-picked on 2006 - Oct 2021 and graded on Oct 2021 - Nov 6 2026: 28.9% a year, Sharpe 1.18 (after T-bills), worst
-drop 22.7%, 64% of trades won, +1.6% a trade. SPY made 12.5% a year with a 24.5%
-worst drop. The Oct-Nov 2026 chip and software selloff cost it about 20% while SPY lost 5.5%, because it kept
+picked on 2006 - Oct 2021 and graded on Oct 2021 - Nov 6 2026: 26.6% a year, Sharpe 1.14 (after T-bills), worst
+drop 21.2%, 64% of trades won, +1.4% a trade (Dec 2026 re-run: stocks Yahoo dropped restored from the price vault,
+a broken Paramount feed removed, idle SPY cash traded at the open and close; it first read 28.9%, Sharpe 1.18).
+SPY made 12.5% a year with a 24.5% worst drop. The Oct-Nov 2026 chip and software selloff cost it about 20% while SPY lost 5.5%, because it kept
 buying falling leaders. None of the VIX, GEX or breadth filters tested would have helped on the picking window;
 the no-recent-miss check helped on both windows (before it: 27.6% a year, Sharpe 1.13).
 
@@ -490,7 +491,7 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
              vix: pd.Series | None = None, sector_ret3: pd.DataFrame | None = None, buy_below: float = BUY_BELOW,
              target_atr: float = TARGET_ATR, members: pd.DataFrame | None = None, liquidate: bool = False,
              entry_ok: pd.Series | None = None, buy_ok: pd.DataFrame | None = None,
-             misses: pd.DataFrame | None = None) -> dict:
+             misses: pd.DataFrame | None = None, market_open: pd.Series | None = None) -> dict:
     """Run Dive Zone on a panel {"Open"|"High"|"Low"|"Close": dates x tickers}.
 
     ``rules`` is "plus" (quality points, profit target, 200-day exit, panic-aware switch) or "classic".
@@ -500,7 +501,9 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
     point-in-time index members. ``entry_ok`` (a True/False series by date, known at that date's close) is an
     extra filter on new trades, used to test confluences such as a VIX or GEX condition; ``buy_ok`` (dates x
     tickers) does the same stock by stock. ``misses`` (missed earnings reports, see
-    ``recent_miss``) switches on the no-recent-miss check. One fixed set of settings
+    ``recent_miss``) switches on the no-recent-miss check. With ``market_open`` (SPY's opens) idle cash held in SPY
+earns the overnight move and the open-to-close move separately, so cash spent on a buy at the open doesn't also
+collect SPY's move for the rest of that day (without it, cash earns SPY's close-to-close move). One fixed set of settings
     over the whole span is an in-sample test: use ``walk_forward`` for out-of-sample results."""
     C = ohlcv["Close"].astype(float).sort_index().dropna(axis=1, how="all")
     dates = C.index
@@ -514,7 +517,15 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
     spy_r = m.pct_change(fill_method=None).fillna(0.0).to_numpy()
     rf = swing_engine.daily_cash(dates, tbill_yields)
     trend = (m > ind.sma(m, TREND_DAYS)).fillna(False).to_numpy()
-    cash_r = spy_r if cash == "spy" else np.where(np.r_[False, trend[:-1]], spy_r, rf) if cash == "spy_trend" else rf
+    in_spy = np.ones(len(dates), bool) if cash == "spy" else np.r_[False, trend[:-1]] if cash == "spy_trend" else \
+        np.zeros(len(dates), bool)
+    cash_r = np.where(in_spy, spy_r, rf)
+    if market_open is not None and len(market_open) and in_spy.any():
+        mo = walkforward.carry_forward(market_open.astype(float).reindex(dates.union(market_open.index))).reindex(dates)
+        night = (mo / m.shift(1) - 1).to_numpy()
+        day = (m / mo - 1).to_numpy()
+        ok = np.isfinite(night) & np.isfinite(day)
+        cash_r = (np.where(in_spy & ok, night, cash_r), np.where(in_spy & ok, day, 0.0))
     t0 = TREND_DAYS
     if start is not None:
         t0 = max(t0, int(dates.searchsorted(pd.Timestamp(start))))
@@ -557,7 +568,7 @@ TARGET_GRID = (1.0, 1.5, 2.0)
 def walk_forward(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbill_yields: pd.Series | None = None,
                  slots: int = SLOTS, cost_bps: float = COST_BPS, rules: str = "plus", vix: pd.Series | None = None,
                  sector_ret3: pd.DataFrame | None = None, members: pd.DataFrame | None = None,
-                 progress=None, misses: pd.DataFrame | None = None) -> dict:
+                 progress=None, misses: pd.DataFrame | None = None, market_open: pd.Series | None = None) -> dict:
     """Dive Zone graded out of sample: each year's RSI(2) level (and, for Plus, profit target) is picked on the
     three years before it (see ``walkforward``), then traded on that year only. The purge gap is the
     10-day holding limit."""
@@ -565,13 +576,13 @@ def walk_forward(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", 
     points = walkforward.grid(**({"RSI(2) below": RSI_GRID, "Target ATR": TARGET_GRID} if plus
                                  else {"RSI(2) below": RSI_GRID}))
     data = {"ohlcv": ohlcv, "market": market_close, "vix": vix, "sector": sector_ret3, "tbill": tbill_yields,
-            "members": members}
+            "members": members, "market_open": market_open}
 
     def evaluate(d, p, start):
         res = backtest(d["ohlcv"], d["market"], cash, d["tbill"], slots, cost_bps, start=start, rules=rules,
                        vix=d["vix"], sector_ret3=d["sector"], buy_below=p["RSI(2) below"],
                        target_atr=p.get("Target ATR", TARGET_ATR), members=d["members"], liquidate=True,
-                       misses=misses if plus else None)
+                       misses=misses if plus else None, market_open=d["market_open"])
         return {"returns": res["returns"], "trades": res["trades"], "exposure": res["exposure"]}
 
     dates = ohlcv["Close"].sort_index().index

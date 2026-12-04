@@ -621,8 +621,8 @@ def test_playbook_numbers_match_the_research():
         assert abs(st_["Worst drop"] - f["worst"]) < 0.005 and abs(st_["2022"] - f["y2022"]) < 0.005
     both = pb.stats(pb.mix(d, pb.WEIGHTS).loc[pb.GRADE[0]:pb.GRADE[1]], d["tbill"])
     assert abs(both["Return per year"] - pb.FACTS["Both (70 / 30)"]["return"]) < 0.005
-    w = pb.best_weights(d)  # picked on 2006-21 only: all Dive Zone, as the page says
-    assert round(w[pb.LD], 1) == 1.0
+    w = pb.best_weights(d)  # picked on 2006-21 only: 80 / 20, as the page says (all Dive Zone before the Dec 2026 re-run)
+    assert round(w[pb.LD], 1) == 0.8
     sp = pb.split(100_000)
     assert abs(sum(v["sleeve"] for v in sp.values()) - 100_000) < 1e-6
 

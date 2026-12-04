@@ -346,8 +346,11 @@ def radar(close: pd.DataFrame, bench: pd.Series | None = None) -> tuple[pd.DataF
                          "Why": p.why, **s})
         if syms:
             # Equal-weight daily returns of whichever members trade that day, so a late listing joins smoothly.
+            # Each stock's return is taken on its own trading days, so a foreign listing (Tokyo, Hong Kong) whose
+            # holidays differ from New York's doesn't lose the move across every holiday gap.
             sub = close[syms].dropna(how="all")
-            rets = sub.pct_change(fill_method=None).mean(axis=1).fillna(0.0)
+            own = {s: sub[s].dropna().pct_change() for s in syms}
+            rets = pd.DataFrame(own).reindex(sub.index).mean(axis=1).fillna(0.0)
             basket = (1 + rets).cumprod()
             trows.append({"Theme": t.name, "key": t.key, "n": len(syms), **stats(basket, bench)})
     plays = pd.DataFrame(rows)

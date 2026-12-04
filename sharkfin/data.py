@@ -298,6 +298,26 @@ def download_ohlcv(symbols: tuple, period: str = "2y", chunk: int = 150) -> dict
     return _cached_panel("ohlcv", tuple(symbols), period, lambda syms, per: _fetch_ohlcv(syms, per, chunk), "Close")
 
 
+def point_in_time_ohlcv(symbols: tuple, period: str = "10y") -> dict:
+    """``download_ohlcv`` for backtests over the S&P 500's past and present members: stocks Yahoo no longer serves in
+    full come from the price vault, and tickers with a broken price feed are dropped (see ``vault``)."""
+    from . import vault
+
+    frames = download_ohlcv(symbols, period=period)
+    if "Close" not in frames or frames["Close"].empty:
+        return frames
+    c = frames["Close"]
+    return vault.fill(frames, members=sp500_members(c.index, c.columns))
+
+
+def point_in_time_prices(symbols: tuple, period: str = "10y") -> pd.DataFrame:
+    """``download_prices`` (closes) with the same vault fill and broken-feed check."""
+    from . import vault
+
+    c = download_prices(symbols, period=period)
+    return vault.fill_close(c, members=sp500_members(c.index, c.columns)) if not c.empty else c
+
+
 def _fetch_ohlcv(symbols: tuple, period: str, chunk: int) -> dict:
     fields = ("Open", "High", "Low", "Close", "Volume")
     parts: dict = {f: [] for f in fields}
