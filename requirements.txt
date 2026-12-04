@@ -22,5 +22,6 @@ Pillow>=10.0
 # Optional: AI analyst research notes (needs ANTHROPIC_API_KEY)
 anthropic>=1.0
 
-# Tests
+# Tests (sympy: the jump lab's symbolic cumulants, used by tests/test_neuro_jump_lab.py)
 pytest>=8.0
+sympy>=1.13

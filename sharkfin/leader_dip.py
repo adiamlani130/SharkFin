@@ -490,7 +490,7 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
              vix: pd.Series | None = None, sector_ret3: pd.DataFrame | None = None, buy_below: float = BUY_BELOW,
              target_atr: float = TARGET_ATR, members: pd.DataFrame | None = None, liquidate: bool = False,
              entry_ok: pd.Series | None = None, buy_ok: pd.DataFrame | None = None,
-             misses: pd.DataFrame | None = None) -> dict:
+             misses: pd.DataFrame | None = None, market_open: pd.Series | None = None) -> dict:
     """Run Dive Zone on a panel {"Open"|"High"|"Low"|"Close": dates x tickers}.
 
     ``rules`` is "plus" (quality points, profit target, 200-day exit, panic-aware switch) or "classic".
@@ -500,7 +500,9 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
     point-in-time index members. ``entry_ok`` (a True/False series by date, known at that date's close) is an
     extra filter on new trades, used to test confluences such as a VIX or GEX condition; ``buy_ok`` (dates x
     tickers) does the same stock by stock. ``misses`` (missed earnings reports, see
-    ``recent_miss``) switches on the no-recent-miss check. One fixed set of settings
+    ``recent_miss``) switches on the no-recent-miss check. With ``market_open`` (SPY's opens) idle cash held in SPY
+earns the overnight move and the open-to-close move separately, so cash spent on a buy at the open doesn't also
+collect SPY's move for the rest of that day (without it, cash earns SPY's close-to-close move). One fixed set of settings
     over the whole span is an in-sample test: use ``walk_forward`` for out-of-sample results."""
     C = ohlcv["Close"].astype(float).sort_index().dropna(axis=1, how="all")
     dates = C.index
@@ -514,7 +516,15 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
     spy_r = m.pct_change(fill_method=None).fillna(0.0).to_numpy()
     rf = swing_engine.daily_cash(dates, tbill_yields)
     trend = (m > ind.sma(m, TREND_DAYS)).fillna(False).to_numpy()
-    cash_r = spy_r if cash == "spy" else np.where(np.r_[False, trend[:-1]], spy_r, rf) if cash == "spy_trend" else rf
+    in_spy = np.ones(len(dates), bool) if cash == "spy" else np.r_[False, trend[:-1]] if cash == "spy_trend" else \
+        np.zeros(len(dates), bool)
+    cash_r = np.where(in_spy, spy_r, rf)
+    if market_open is not None and len(market_open) and in_spy.any():
+        mo = walkforward.carry_forward(market_open.astype(float).reindex(dates.union(market_open.index))).reindex(dates)
+        night = (mo / m.shift(1) - 1).to_numpy()
+        day = (m / mo - 1).to_numpy()
+        ok = np.isfinite(night) & np.isfinite(day)
+        cash_r = (np.where(in_spy & ok, night, cash_r), np.where(in_spy & ok, day, 0.0))
     t0 = TREND_DAYS
     if start is not None:
         t0 = max(t0, int(dates.searchsorted(pd.Timestamp(start))))
