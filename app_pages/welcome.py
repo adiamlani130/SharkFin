@@ -4,7 +4,6 @@ import base64
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from sharkfin import data, ui
 
@@ -75,7 +74,7 @@ STATUS = {"Open": "The NYSE is open", "Pre-market": "The NYSE opens at 9:30 AM",
 st.markdown(CSS, unsafe_allow_html=True)
 
 with st.container(key="sf-ocean"):
-    components.html(ui.asset("ocean.html"), height=10)
+    st.iframe(ui.asset("ocean.html"), height=10)
 
 if LOGO.exists():
     svg = base64.b64encode(LOGO.read_bytes()).decode()
@@ -84,7 +83,7 @@ if LOGO.exists():
 st.markdown(
     "<div class='sf-land'><h1>Swim with the market, not against it.</h1>"
     "<p>SharkFin checks the S&amp;P 500 every trading day: how the market is trending, which stocks are leading, "
-    "and when its three tested swing strategies say buy or sell.</p></div>",
+    "and when its two tested swing strategies say buy or sell.</p></div>",
     unsafe_allow_html=True)
 
 with st.container(key="sf-cta", horizontal=True):

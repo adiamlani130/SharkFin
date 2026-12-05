@@ -1,5 +1,7 @@
 # Edge lab: strategy research, round 2 (Nov 14 2026)
 
+> **Dec 2026 correction** (`docs/AUDIT_2026_12.md`): Dive Zone's graded record is now 26.6% a year, Sharpe 1.14, worst drop 21.2% (pick window 17.2%, Sharpe 1.09). The re-run restores stocks Yahoo had dropped (price vault), removes broken price feeds (a bad Paramount feed had added fake 2025 wins) and trades idle SPY cash at the open and close. The numbers below are as first published.
+
 Three questions, all tested on point-in-time data with no look-ahead. Every rule was judged first on the **picking window (2006 to Oct 12 2021)** and then checked on the **grading window (Oct 13 2021 to Nov 6 2026)**, the same split as the earlier labs. A result only counts as "works" if it helps in both windows. Costs are 0.1% per side.
 
 Data: 20 years of daily prices for 1,136 tickers (every stock in the S&P 500 at any point since 2005, the Nasdaq-100, the Radar plays, 85 industry and theme ETFs, market ETFs, VIX and bond ETFs), and 32,681 earnings reports from stocks while they were in the S&P 500.

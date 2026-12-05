@@ -109,7 +109,7 @@ def scan(symbols: tuple, with_fund: bool, weights: tuple):
 def factor_backtest(symbols: tuple, weights: tuple, with_earnings: bool, point_in_time: bool):
     if point_in_time:  # everyone who was in the S&P 500 over the decade, traded only while a member
         symbols = tuple(dict.fromkeys(symbols + tuple(data.sp500_ever(pd.Timestamp.now() - pd.DateOffset(years=10)))))
-    long = data.download_prices(symbols, period="10y")
+    long = data.point_in_time_prices(symbols, period="10y") if point_in_time else data.download_prices(symbols, period="10y")
     members = data.sp500_members(long.index, long.columns) if point_in_time else None
     earn = data.earnings_histories(tuple(long.columns)) if with_earnings else None
     return factors.walk_forward(long, theme_weights=dict(weights), earnings=earn or None, members=members)

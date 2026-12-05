@@ -13,7 +13,12 @@ A fixed number of equal slots. Signals are read at the close of day t and act on
   5. exit signals at today's close (or the holding limit) sell at tomorrow's open
   6. new orders for tomorrow, only while the market gate is on
 
-Each new trade gets 1/slots of the account (capped by the cash on hand), idle cash earns ``cash_returns``,
+Each new trade gets 1/slots of the account (capped by the cash on hand), idle cash earns ``cash_returns``
+(one daily return, or an (overnight, intraday) pair for cash parked in SPY). With the pair the engine follows a
+policy you can trade in a cash account: before the open, sell enough SPY to cover the limit buys placed for that
+day; money freed by sales at the open goes back into SPY at the open; whatever the limit buys didn't use (and any
+profit-target sale during the day) waits in cash and goes back into SPY at the close. So money set aside for a
+buy earns only SPY's overnight move that day, filled or not,
 and ``cost_bps`` is charged on every buy and every sell. Every decision uses bars up to the one it acts on,
 never a later one. ``liquidate`` sells whatever is still held at the last close (with costs), so a
 walk-forward test window ends in cash and the next window starts clean.
@@ -46,7 +51,12 @@ def run(ohlc: dict, buy: pd.DataFrame, score: pd.DataFrame, gate: np.ndarray, ca
     tgt = target.reindex(index=dates, columns=syms).astype(float).to_numpy() if target is not None else None
     lab = exit_labels.reindex(index=dates, columns=syms).to_numpy(object) if exit_labels is not None else None
     gate = np.asarray(gate, bool)
-    cash_r = np.asarray(cash_returns, float)
+    if isinstance(cash_returns, tuple):
+        cash_on, cash_in = (np.asarray(x, float) for x in cash_returns)
+        split = True
+    else:
+        cash_on, cash_in = np.asarray(cash_returns, float), np.zeros(len(dates))
+        split = False
     cost = cost_bps / 1e4
     T, N, K = len(dates), len(syms), int(slots)
 
@@ -69,7 +79,7 @@ def run(ohlc: dict, buy: pd.DataFrame, score: pd.DataFrame, gate: np.ndarray, ca
         held[j], slot_j[k], shares[k], exit_next[k] = False, -1, 0.0, False
 
     for t in range(t0, T):
-        cash_bal *= 1 + cash_r[t]
+        cash_bal *= 1 + cash_on[t]
         # 1) exits decided yesterday, at today's open; stocks with no bar today sell at their last close
         for k in range(K):
             j = slot_j[k]
@@ -79,7 +89,9 @@ def run(ohlc: dict, buy: pd.DataFrame, score: pd.DataFrame, gate: np.ndarray, ca
                 close_slot(k, t, O[t, j] if np.isfinite(O[t, j]) and O[t, j] > 0 else last_c[k], exit_why[k])
             elif not np.isfinite(O[t, j]) and not np.isfinite(Cn[t, j]):
                 close_slot(k, t, last_c[k], "No more data")
-        # 2) entries placed yesterday
+        # 2) entries placed yesterday; with SPY cash, their money was taken out of SPY before the open
+        reserve = min(min(len(pend), int((slot_j < 0).sum())) * last_eq / K, cash_bal) if split else 0.0
+        spent = 0.0
         for j, lv, tv in pend:
             free = np.flatnonzero(slot_j < 0)
             if not len(free):
@@ -100,8 +112,11 @@ def run(ohlc: dict, buy: pd.DataFrame, score: pd.DataFrame, gate: np.ndarray, ca
             slot_j[k], shares[k], entry_px[k], entry_t[k], last_c[k], tgt_px[k] = j, alloc / (px * (1 + cost)), px, t, px, tv
             at_open[k] = px == o
             cash_bal -= alloc
+            spent += alloc
             held[j] = True
         pend = []
+        idle = min(max(reserve - spent, 0.0), cash_bal)  # set aside for a buy that didn't fill: out of SPY all day
+        cash_bal = (cash_bal - idle) * (1 + cash_in[t]) + idle
         # 3) profit targets during the day
         for k in range(K):
             j = slot_j[k]

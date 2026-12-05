@@ -13,12 +13,14 @@ SECTOR_ETFS = tuple(sorted(set(leader_dip.GICS_ETF.values())))
 
 @data.ttl_cache(900)
 def market_inputs(period: str = "2y") -> dict:
-    """SPY, QQQ and VIX closes and the sector ETFs, the inputs every switch needs."""
+    """SPY, QQQ and VIX closes and the sector ETFs, the inputs every switch needs (plus SPY's opens, which the
+    Dive Zone backtest uses to account for idle cash parked in SPY)."""
     spy = data.market_history(period)
     qqq = data.history("QQQ", period)
     vix = data.history("^VIX", period)
     etf = data.download_prices(SECTOR_ETFS, period=period)
     return {"spy": spy["Close"] if not spy.empty else pd.Series(dtype=float),
+            "spy_open": spy["Open"] if not spy.empty and "Open" in spy else pd.Series(dtype=float),
             "qqq": qqq["Close"] if not qqq.empty else pd.Series(dtype=float),
             "vix": vix["Close"] if not vix.empty else pd.Series(dtype=float), "etf": etf}
 
