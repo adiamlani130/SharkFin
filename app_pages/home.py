@@ -5,28 +5,17 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, market_today as mt, sentiment, ui
-
-OVERVIEW = tuple(data.MARKET_TICKERS.values()) + tuple(data.SECTOR_ETFS.values())
-HEADLINES = "stock market economy Fed earnings"
-# The biggest US companies: Wall Street's view of them is most of Wall Street's view of the index.
-MEGA_CAPS = ("NVDA", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "BRK-B", "JPM", "LLY", "WMT", "V",
-             "ORCL", "MA", "XOM", "NFLX", "COST", "JNJ", "PLTR", "HD", "ABBV", "BAC", "PG", "AMD", "UNH", "KO", "GE",
-             "CSCO", "MU")
+from sharkfin import data, live, market_today as mt, sentiment, ui
 
 status, ny = data.market_status()
 ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
           f"{ny:%A, %b %d · %I:%M %p} ET")
 
 with st.spinner("Loading markets…"):
-    # Everything this page reads, fetched side by side (the data layer caches each call, so the sections below
-    # get them instantly). The page stays responsive to clicks while it waits.
-    ui.fetch_all([(data.download_prices, (OVERVIEW,), {"period": "1y"}),
-                  (data.download_prices, (tuple(data.universe("S&P 500")),), {"period": "2y"}),
-                  (data.infos, (MEGA_CAPS,)), (data.news, (HEADLINES,))] +
+    ui.fetch_all([(data.download_prices, (live.OVERVIEW,), {"period": "1y"}), (data.news, (live.HEADLINES,))] +
                  ([(data.download_prices, (tuple(st.session_state.watchlist),), {"period": "3mo"})]
                   if st.session_state.watchlist else []))
-    px = data.download_prices(OVERVIEW, period="1y")
+    px = data.download_prices(live.OVERVIEW, period="1y")
 
 if px.empty:
     st.error("Market data is unavailable right now (Yahoo Finance did not respond). Try again shortly.")
@@ -48,68 +37,77 @@ def tile(name, sym):
 
 ui.metrics([t for n, sym in data.MARKET_TICKERS.items() if (t := tile(n, sym))], key="tiles")
 
-# ---- Today ---------------------------------------------------------------------------------------------
-spx = px.get("^GSPC", pd.Series(dtype=float)).dropna()
-sp_px = data.download_prices(tuple(data.universe("S&P 500")), period="2y")
-br = mt.breadth(sp_px.iloc[-80:] if not sp_px.empty else sp_px)
-today = mt.direction(spx, px.get("^IXIC"), px.get("^VIX"), br)
-street = mt.street_view(data.infos(MEGA_CAPS))
-arts = sentiment.rank_articles(data.news(HEADLINES)[:60], "stock market")
-sect = mt.sector_leaders(px, data.SECTOR_ETFS)
-drivers = mt.macro_drivers(px)
-themes = mt.headline_drivers(arts[:40])
+arts = sentiment.rank_articles(data.news(live.HEADLINES)[:60], "stock market")
 
+# ---- Today ---------------------------------------------------------------------------------------------
+# This card needs 500 stocks' prices and 30 companies' targets, so its place is held here and it is filled in at the
+# end of the page: everything else shows without waiting for it.
 st.subheader("Today", help="Which way the market is moving, how broad the move is, what analysts expect, and anything "
                            "unusual driving it. A move counts as big when it is at least twice that asset's normal "
                            "daily move over the past year.")
-color = {"pos": ui.GREEN, "neg": ui.RED}.get(today["tone"], ui.BLUE)
+today_card = st.empty()
+if not st.session_state.get("_home_seen"):  # later runs have the data already; don't flash a placeholder
+    today_card.markdown("<div class='sf-today'><div class='tx'>Reading every stock in the S&amp;P 500…</div>"
+                        "<div style='height:150px'></div></div>", unsafe_allow_html=True)
 
 
 def stat(k, v, s=""):
     return f"<div><div class='k'>{ui.h(k)}</div><div class='v'>{v}</div><div class='s'>{ui.h(s)}</div></div>"
 
 
-trend = spx.iloc[-1] / spx.rolling(200).mean().iloc[-1] - 1 if len(spx) > 200 else np.nan
-off_high = spx.iloc[-1] / spx.iloc[-252:].max() - 1 if len(spx) else np.nan
-stats_html = "".join([
-    stat("S&P 500 today", ui.fmt_pct(today["move"], 2, True),
-         f"{abs(today['z']):.1f}x a normal day" if np.isfinite(today.get("z", np.nan)) else ""),
-    stat("Stocks rising", ui.fmt_pct(br["up_today"], 0) if np.isfinite(br["up_today"]) else "—",
-         f"{ui.fmt_pct(br['above50'], 0)} above their 50-day" if np.isfinite(br["above50"]) else "of the S&P 500"),
-    stat("Trend", f"{ui.fmt_pct(trend, 1, True)} vs 200-day" if np.isfinite(trend) else "—",
-         f"{ui.fmt_pct(off_high, 1)} from its 1-year high" if np.isfinite(off_high) else ""),
-    stat("Analysts' upside", ui.fmt_pct(street["upside"], 1, True) if street else "—",
-         (f"to targets on the {street['n']} biggest stocks · {street['buy_share']:.0%} rated buy"
-          if street and np.isfinite(street.get("buy_share", np.nan)) else "average 12-month target vs price")),
-])
+def today_view():
+    spx = px.get("^GSPC", pd.Series(dtype=float)).dropna()
+    sp_px = live.sp500_close()
+    br = mt.breadth(sp_px.iloc[-80:] if not sp_px.empty else sp_px)
+    today = mt.direction(spx, px.get("^IXIC"), px.get("^VIX"), br)
+    street = mt.street_view(data.infos(live.MEGA_CAPS))
+    sect = mt.sector_leaders(px, data.SECTOR_ETFS)
+    drivers = mt.macro_drivers(px)
+    themes = mt.headline_drivers(arts[:40])
 
-rows = []
-for d in drivers:
-    rows.append(f"<div class='sf-driver'>{ui.pill(d['driver'] + ' ' + d['move'], 'info')}<span>{ui.h(d['text'])}</span></div>")
-if sect and abs(sect["spread"]) > 0.025:
-    (bn, bv), (wn, wv) = sect["best"], sect["worst"]
-    rows.append(f"<div class='sf-driver'>{ui.pill('Sectors', 'neu')}<span>{ui.h(bn)} leads ({bv:+.1%}) and {ui.h(wn)} "
-                f"lags ({wv:+.1%}): money is rotating, not just rising or falling together.</span></div>")
-for t in themes:
-    rows.append(f"<div class='sf-driver'>{ui.pill(t['driver'], 'neu')}<span>In {t['hits']} of the latest headlines, "
-                f"e.g. <q>{ui.h(t['example'])}</q></span></div>")
-if not rows:
-    rows.append("<div class='sf-driver'><span class='sf-muted'>No single big driver today: oil, rates, the dollar and "
-                "the headlines are all moving within their normal range.</span></div>")
+    color = {"pos": ui.GREEN, "neg": ui.RED}.get(today["tone"], ui.BLUE)
+    trend = spx.iloc[-1] / spx.rolling(200).mean().iloc[-1] - 1 if len(spx) > 200 else np.nan
+    off_high = spx.iloc[-1] / spx.iloc[-252:].max() - 1 if len(spx) else np.nan
+    stats_html = "".join([
+        stat("S&P 500 today", ui.fmt_pct(today["move"], 2, True),
+             f"{abs(today['z']):.1f}x a normal day" if np.isfinite(today.get("z", np.nan)) else ""),
+        stat("Stocks rising", ui.fmt_pct(br["up_today"], 0) if np.isfinite(br["up_today"]) else "—",
+             f"{ui.fmt_pct(br['above50'], 0)} above their 50-day" if np.isfinite(br["above50"]) else "of the S&P 500"),
+        stat("Trend", f"{ui.fmt_pct(trend, 1, True)} vs 200-day" if np.isfinite(trend) else "—",
+             f"{ui.fmt_pct(off_high, 1)} from its 1-year high" if np.isfinite(off_high) else ""),
+        stat("Analysts' upside", ui.fmt_pct(street["upside"], 1, True) if street else "—",
+             (f"to targets on the {street['n']} biggest stocks · {street['buy_share']:.0%} rated buy"
+              if street and np.isfinite(street.get("buy_share", np.nan)) else "average 12-month target vs price")),
+    ])
 
-st.markdown(f"<div class='sf-today' style='--c:{ui.color(color)}'><div class='hd'><span class='lb'>{ui.h(today['label'])}</span>"
-            f"{ui.pill(status, 'pos' if status == 'Open' else 'neu')}</div><div class='tx'>{ui.h(today['text'])}</div>"
-            f"<div class='st'>{stats_html}</div>"
-            f"<div class='sf-drivers'><div class='sf-muted'>What's driving it</div>{''.join(rows)}</div></div>",
-            unsafe_allow_html=True)
-if street:
-    with st.expander("Analyst targets on the biggest stocks"):
-        up = pd.Series({**street["top"], **street["bottom"]}).sort_values(ascending=False)
-        st.caption(f"Cap-weighted upside to the average 12-month analyst target across {street['n']} of the largest "
-                   f"US companies: {street['upside']:+.1%} (median stock {street['median_upside']:+.1%}). Analysts "
-                   "are usually too optimistic by a few points, so read it as a direction, not a forecast. Most and "
-                   "least upside:")
-        ui.kv([(k, f"{v:+.1%}") for k, v in up.items()])
+    rows = []
+    for d in drivers:
+        rows.append(f"<div class='sf-driver'>{ui.pill(d['driver'] + ' ' + d['move'], 'info')}<span>{ui.h(d['text'])}</span></div>")
+    if sect and abs(sect["spread"]) > 0.025:
+        (bn, bv), (wn, wv) = sect["best"], sect["worst"]
+        rows.append(f"<div class='sf-driver'>{ui.pill('Sectors', 'neu')}<span>{ui.h(bn)} leads ({bv:+.1%}) and {ui.h(wn)} "
+                    f"lags ({wv:+.1%}): money is rotating, not just rising or falling together.</span></div>")
+    for t in themes:
+        rows.append(f"<div class='sf-driver'>{ui.pill(t['driver'], 'neu')}<span>In {t['hits']} of the latest headlines, "
+                    f"e.g. <q>{ui.h(t['example'])}</q></span></div>")
+    if not rows:
+        rows.append("<div class='sf-driver'><span class='sf-muted'>No single big driver today: oil, rates, the dollar and "
+                    "the headlines are all moving within their normal range.</span></div>")
+
+    st.markdown(f"<div class='sf-today' style='--c:{ui.color(color)}'><div class='hd'><span class='lb'>{ui.h(today['label'])}</span>"
+                f"{ui.pill(status, 'pos' if status == 'Open' else 'neu')}</div><div class='tx'>{ui.h(today['text'])}</div>"
+                f"<div class='st'>{stats_html}</div>"
+                f"<div class='sf-drivers'><div class='sf-muted'>What's driving it</div>{''.join(rows)}</div></div>",
+                unsafe_allow_html=True)
+    if street:
+        with st.expander("Analyst targets on the biggest stocks"):
+            up = pd.Series({**street["top"], **street["bottom"]}).sort_values(ascending=False)
+            st.caption(f"Cap-weighted upside to the average 12-month analyst target across {street['n']} of the largest "
+                       f"US companies: {street['upside']:+.1%} (median stock {street['median_upside']:+.1%}). Analysts "
+                       "are usually too optimistic by a few points, so read it as a direction, not a forecast. Most and "
+                       "least upside:")
+            ui.kv([(k, f"{v:+.1%}") for k, v in up.items()])
+
 
 # ---- Sector rotation ---------------------------------------------------------
 st.subheader("Sectors", help="SPDR sector ETFs. The heatmap shows returns; the map shows which sectors are leading and "
@@ -183,5 +181,11 @@ with right:
                 f"in the latest {agg['n']} stories</span>", unsafe_allow_html=True)
     for a in arts[:8]:
         ui.news_item(a, show_summary=False)
+
+# ---- Fill in the Today card ----------------------------------------------------------------------------
+ui.fetch_all([(live.sp500_close, ()), (data.infos, (live.MEGA_CAPS,))])
+with today_card.container():
+    today_view()
+st.session_state._home_seen = True
 
 ui.disclaimer()

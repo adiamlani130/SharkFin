@@ -911,3 +911,69 @@ def test_drivers_earnings_record_and_estimates():
     year = drivers.drivers(252, info=info, earnings=er, estimates=est, news=news, close=close, vix=18.0)
     assert [i["name"] for i in week["items"]][0] == "Earnings report"
     assert "Valuation" in [i["name"] for i in year["items"]] and "Earnings report" not in [i["name"] for i in year["items"]]
+
+
+def test_first_yfinance_import_is_safe_from_many_threads():
+    """The warm-up and the page both reach for yfinance first. A thread arriving partway through the other's import used
+    to get a half-loaded module, which looked like a Yahoo outage. Slowed imports make that overlap certain."""
+    import subprocess
+    import sys
+
+    from sharkfin import data
+
+    code = """
+import sys, threading, time
+from sharkfin import data
+
+class Slow:
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith("yfinance"):
+            time.sleep(0.02)
+
+sys.meta_path.insert(0, Slow())
+errors = []
+
+def call(fn):
+    try:
+        fn()
+    except Exception as e:
+        errors.append(repr(e))
+
+threads = [threading.Thread(target=call, args=(f,)) for f in [lambda: data._yf().Ticker] + [data._yahoo_session] * 12]
+for t in threads:
+    t.start()
+    time.sleep(0.025)
+for t in threads:
+    t.join()
+sys.exit("; ".join(errors) or 0)
+"""
+    root = str(data.Path(data.__file__).parents[1])
+    r = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=root, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-500:]
+
+
+def test_same_call_from_two_threads_downloads_once_and_stale_answers_refresh_behind():
+    import threading
+    import time
+
+    from sharkfin import data
+
+    calls = []
+
+    @data.ttl_cache(0.3, stale=30)
+    def slow(x):
+        calls.append(x)
+        time.sleep(0.15)
+        return [len(calls)]
+
+    ts = [threading.Thread(target=slow, args=(1,)) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(calls) == 1
+    time.sleep(0.35)
+    assert slow(1) == [1]  # expired: the old answer comes back at once, and one refresh starts behind it
+    deadline = time.time() + 10
+    while len(calls) < 2 and time.time() < deadline:
+        time.sleep(0.02)
+    assert len(calls) == 2
+    assert slow(1)[0] in (1, 2)

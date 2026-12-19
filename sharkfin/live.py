@@ -3,12 +3,64 @@ the Market Dashboard. Everything here is cached in the data layer, so pages can 
 
 from __future__ import annotations
 
+import threading
+import time
+
 import numpy as np
 import pandas as pd
 
 from . import breakout_rider, data, day_night, leader_dip
 
-SECTOR_ETFS = tuple(sorted(set(leader_dip.GICS_ETF.values())))
+SECTOR_ETFS = tuple(data.SECTOR_ETFS.values())
+OVERVIEW = tuple(data.MARKET_TICKERS.values()) + SECTOR_ETFS
+HEADLINES = "stock market economy Fed earnings"
+# The biggest US companies: Wall Street's view of them is most of Wall Street's view of the index.
+MEGA_CAPS = ("NVDA", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "BRK-B", "JPM", "LLY", "WMT", "V",
+             "ORCL", "MA", "XOM", "NFLX", "COST", "JNJ", "PLTR", "HD", "ABBV", "BAC", "PG", "AMD", "UNH", "KO", "GE",
+             "CSCO", "MU")
+WARM_EVERY = 600  # seconds between background refreshes while someone is using the app
+_warmed = 0.0
+_stocks_warmed: dict = {}
+
+
+def warm() -> None:
+    """Start fetching what most pages share (index and sector prices, the S&P 500 panel, the biggest stocks' company
+    data) in the background. Called on every page run and does nothing within ``WARM_EVERY`` of the last time, so the
+    data is usually there before the visitor leaves the Welcome page and stays fresh while the app is in use. A page
+    that needs one of these sooner joins the download already running (see ``data.ttl_cache``)."""
+    global _warmed
+    if time.time() - _warmed < WARM_EVERY:
+        return
+    _warmed = time.time()
+    threading.Thread(target=_warm, daemon=True, name="sharkfin-warm").start()
+
+
+def _warm() -> None:
+    data.prefetch([(data.download_prices, (OVERVIEW,), {"period": "1y"}), (data.news, (HEADLINES,)), (market_inputs, ()),
+                   (sp500_close, ()), (data.infos, (MEGA_CAPS,))])
+
+
+def warm_stock(symbol: str) -> None:
+    """Start fetching a stock's peers, their earnings and its news in the background (Research's slower sections)."""
+    def run():
+        inf = data.info(symbol)
+        name = inf.get("longName") or inf.get("shortName") or symbol
+        data.prefetch([(data.news, (f"{name} {symbol}",), {"symbol": symbol}), (_warm_peers, (symbol, inf))])
+
+    if time.time() - _stocks_warmed.get(symbol, 0) > WARM_EVERY:
+        _stocks_warmed[symbol] = time.time()
+        threading.Thread(target=run, daemon=True, name="sharkfin-warm-stock").start()
+
+
+def _warm_peers(symbol: str, inf: dict) -> None:
+    peers = tuple(data.peers_for(symbol, inf))
+    if peers:
+        data.prefetch([(data.infos, (peers,)), (data.earnings_histories, ((symbol, *peers),))])
+
+
+def sp500_close() -> pd.DataFrame:
+    """Two years of closes for the S&P 500."""
+    return data.download_prices(tuple(data.universe("S&P 500")), period="2y")
 
 
 @data.ttl_cache(900)
@@ -49,14 +101,17 @@ def switches() -> dict:
     return out
 
 
-@data.ttl_cache(1800)
 def sp500_ohlcv(period: str = "2y") -> dict:
     return data.download_ohlcv(tuple(data.universe("S&P 500")), period=period)
 
 
-@data.ttl_cache(1800)
 def tech_ohlcv(period: str = "2y") -> dict:
-    return data.download_ohlcv(tuple(breakout_rider.tech_universe(data.sp500_table())), period=period)
+    """Breakout Rider's stocks: cut from the S&P 500 panel when that covers them, else their own download."""
+    names = breakout_rider.tech_universe(data.sp500_table())
+    if set(names) <= set(data.universe("S&P 500")):
+        frames = sp500_ohlcv(period)
+        return {f: x[[s for s in names if s in x]] for f, x in frames.items()}
+    return data.download_ohlcv(tuple(names), period=period)
 
 
 def sector_ret3(ohlc: dict, period: str = "2y") -> pd.DataFrame | None:
@@ -77,7 +132,7 @@ def dive_zone_latest(ohlc: dict, ref: pd.Series | None = None) -> pd.DataFrame:
 
 
 def dive_zone_misses(symbols) -> pd.DataFrame:
-    """Missed reports for backtests: the research file (S&P 500 members to Nov 2026) for the given symbols."""
+    """Missed reports for backtests: the research file (S&P 500 members to Dec 18 2026) for the given symbols."""
     m = leader_dip.bundled_misses()
     return m[m["sym"].isin(set(symbols))] if len(m) else m
 
@@ -91,6 +146,29 @@ def leader_dip_today() -> pd.DataFrame:
     c = ohlc["Close"]
     ref = leader_dip.six_month_gain(c.ffill()).iloc[-1].dropna()
     return dive_zone_latest(ohlc, ref)
+
+
+def dive_zone_walk_forward(years: int, cash: str, slots: int, cost_bps: float, rules: str = "plus",
+                           universe: str = "S&P 500") -> dict:
+    """Dive Zone's walk-forward test on fresh prices. The S&P 500 is traded point in time (everyone who was a member,
+    while a member); other lists use today's names."""
+    point_in_time = universe == "S&P 500"
+    period = data.yahoo_period(years)
+    start = pd.Timestamp.now().normalize() - pd.DateOffset(years=years)
+    syms = tuple(data.sp500_ever(start) if point_in_time else data.universe(universe))
+    ohlcv = data.last_years((data.point_in_time_ohlcv if point_in_time else data.download_ohlcv)(syms, period=period), years)
+    if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
+        raise ValueError("Couldn't download prices for the index right now.")
+    m = market_inputs(period)
+    if not len(m["spy"]):
+        raise ValueError("Couldn't download SPY, which the market switch needs.")
+    c = ohlcv["Close"]
+    return leader_dip.walk_forward(ohlcv, m["spy"], cash=cash, tbill_yields=data.tbill_yields(period), slots=slots,
+                                   cost_bps=cost_bps, rules=rules, vix=m["vix"] if len(m["vix"]) else None,
+                                   sector_ret3=sector_ret3(ohlcv, period),
+                                   members=data.sp500_members(c.index, c.columns) if point_in_time else None,
+                                   misses=dive_zone_misses(c.columns),
+                                   market_open=m["spy_open"] if len(m["spy_open"]) else None)
 
 
 @data.ttl_cache(1800)

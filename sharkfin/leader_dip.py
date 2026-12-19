@@ -196,7 +196,7 @@ def recent_miss(index: pd.Index, columns: pd.Index, misses: pd.DataFrame | None,
 
 
 def bundled_misses() -> pd.DataFrame:
-    """The research file of missed reports (S&P 500 members, 2005 - Nov 2026; ``day`` is the reaction session)."""
+    """The research file of missed reports (S&P 500 members, 2005 - Dec 18 2026; ``day`` is the reaction session)."""
     from pathlib import Path
     try:
         return pd.read_csv(Path(__file__).with_name("research_data") / "earnings_misses.csv", parse_dates=["day"])

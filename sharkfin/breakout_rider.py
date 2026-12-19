@@ -21,7 +21,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import indicators as ind
 from . import swing_engine, walkforward
 
 BREAKOUT_DAYS = 20

@@ -391,26 +391,7 @@ with tabs[1]:
 # ---------------------------------------------------------------------------
 @st.cache_data(ttl=12 * 3600, show_spinner=False)
 def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: float, rules: str = "plus") -> dict:
-    point_in_time = universe == "S&P 500"
-    n = int(years.rstrip("y"))
-    period = data.yahoo_period(n)
-    start = pd.Timestamp.now().normalize() - pd.DateOffset(years=n)
-    syms_ = tuple(data.sp500_ever(start) if point_in_time else data.universe(universe))
-    ohlcv = data.last_years(data.point_in_time_ohlcv(syms_, period=period) if point_in_time else
-                            data.download_ohlcv(syms_, period=period), n)
-    if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
-        raise ValueError("Couldn't download prices for the index right now.")
-    mkt = data.market_history(period)
-    if mkt.empty:
-        raise ValueError("Couldn't download SPY, which the market switch needs.")
-    m = live.market_inputs(period)
-    members = data.sp500_members(ohlcv["Close"].index, ohlcv["Close"].columns) if point_in_time else None
-    sr = leader_dip.sector_returns(ohlcv["Close"].index, ohlcv["Close"].columns, live.sector_map(), m["etf"])
-    return leader_dip.walk_forward(ohlcv, mkt["Close"], cash=cash, tbill_yields=data.tbill_yields(period), slots=slots,
-                                   cost_bps=cost_bps, rules=rules, vix=m["vix"] if len(m["vix"]) else None,
-                                   sector_ret3=sr, members=members,
-                                   misses=live.dive_zone_misses(ohlcv["Close"].columns),
-                                   market_open=mkt["Open"] if "Open" in mkt else None)
+    return live.dive_zone_walk_forward(int(years.rstrip("y")), cash, slots, cost_bps, rules, universe)
 
 
 def leader_dip_tab():
@@ -546,7 +527,7 @@ def catalyst_tab():
         st.dataframe(pb, hide_index=True, width="stretch", column_config=_pct_cols(pb))
         st.caption("In big stocks the drift after a beat has mostly faded since 2021. The setup that held in both "
                    "periods: a stock 30%+ below its high that beats by 10%+, jumps 5%+ and grows EPS 25%+.")
-    bm, dec = _cat("beat_model"), _cat("beat_model_deciles")
+    bm = _cat("beat_model")
     if not bm.empty:
         st.subheader("Can we predict a beat?", help="Gradient-boosted model on what was known the day before each "
                                                     "report; AUC 0.5 is a coin flip, 1.0 perfect.")

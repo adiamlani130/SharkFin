@@ -249,7 +249,6 @@ def main(folder: str) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     d = load(folder)
     rf = rf_daily(d)
-    dates = d["dates"]
     spy_r = d["spy"].pct_change().fillna(0)
     qqq_r = d["qqq"].pct_change().fillna(0)
     print("loaded", d["panel"]["Close"].shape, flush=True)

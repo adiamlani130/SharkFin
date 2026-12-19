@@ -5,7 +5,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import html as _html
-import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
