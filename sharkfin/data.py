@@ -30,45 +30,73 @@ log = logging.getLogger("sharkfin.data")
 # ---------------------------------------------------------------------------
 
 _cache: dict = {}
+_inflight: dict = {}  # key -> [lock, callers using it]
 _lock = threading.Lock()
 
 
 FAIL_TTL = 45  # seconds an empty answer (a failed or throttled download) is remembered
 
 
-def ttl_cache(seconds):
+def ttl_cache(seconds, stale: float = 0):
     """Cache a function's non-empty results for ``seconds``, or for ``seconds()`` when it's a callable (read on
     every lookup, so the lifetime can depend on the time of day).
 
-    Empty results (what a failed download returns) are remembered too, but only for ``FAIL_TTL`` seconds: while
-    Yahoo is down or throttling, every click used to rerun the page and wait on the same timeouts again. When a
-    refresh fails and an older answer exists, the older answer is kept (and returned) until the next retry."""
+    * Calls with the same arguments share one download: a second caller waits for the first one's answer.
+    * For ``stale`` seconds after an answer expires it is still returned at once while a background thread fetches
+      the new one, so a page doesn't stop to wait for a refresh.
+    * Empty results (what a failed download returns) are remembered for ``FAIL_TTL`` seconds only: while Yahoo is down
+      or throttling, every click used to wait on the same timeouts again. When a refresh fails and an older answer
+      exists, the older answer is kept until the next retry."""
     ttl = seconds if callable(seconds) else lambda: seconds
 
     def fresh(hit, now) -> bool:
         return bool(hit) and now - hit[0] < (min(FAIL_TTL, ttl()) if hit[2] else ttl())
 
     def deco(fn):
+        def key_of(args, kwargs):
+            return fn.__qualname__, args, tuple(sorted(kwargs.items()))
+
+        def load(key, args, kwargs):
+            with _lock:
+                slot = _inflight.setdefault(key, [threading.Lock(), 0])
+                slot[1] += 1
+            try:
+                with slot[0]:
+                    with _lock:
+                        hit = _cache.get(key)
+                    if fresh(hit, time.time()):  # another thread fetched it while this one waited
+                        return _copy(hit[1])
+                    now = time.time()
+                    val = fn(*args, **kwargs)
+                    failed = _is_empty(val)
+                    if failed and hit and not _is_empty(hit[1]):
+                        val = hit[1]  # the download failed: keep showing the last good answer, and retry soon
+                    with _lock:
+                        _cache[key] = (now, val, failed)
+                    return _copy(val)
+            finally:
+                with _lock:
+                    slot[1] -= 1
+                    if not slot[1]:
+                        _inflight.pop(key, None)
+
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            key = (fn.__qualname__, args, tuple(sorted(kwargs.items())))
-            now = time.time()
+            key, now = key_of(args, kwargs), time.time()
             with _lock:
-                hit = _cache.get(key)
+                hit, busy = _cache.get(key), key in _inflight
             if fresh(hit, now):
                 return _copy(hit[1])
-            val = fn(*args, **kwargs)
-            failed = _is_empty(val)
-            if failed and hit and not _is_empty(hit[1]):
-                val = _copy(hit[1])  # the download failed: keep showing the last good answer, and retry soon
-            with _lock:
-                _cache[key] = (now, val, failed)
-            return val
+            if stale and hit and not hit[2] and now - hit[0] < ttl() + stale:
+                if not busy:
+                    threading.Thread(target=load, args=(key, args, kwargs), daemon=True).start()
+                return _copy(hit[1])
+            return load(key, args, kwargs)
 
         def cached(*args, **kwargs) -> bool:
             """Whether a call with these arguments would be answered from the cache."""
             with _lock:
-                hit = _cache.get((fn.__qualname__, args, tuple(sorted(kwargs.items()))))
+                hit = _cache.get(key_of(args, kwargs))
             return fresh(hit, time.time())
 
         wrapper.cache_clear = lambda: _cache.clear()
@@ -124,10 +152,50 @@ def _is_empty(v) -> bool:
     return False
 
 
-def _yf():
-    import yfinance as yf
+_import_lock = threading.Lock()
 
-    return yf
+
+def _yf():
+    """yfinance, imported by one thread at a time: threads racing through its first import can find it half loaded."""
+    with _import_lock:
+        import yfinance.data
+
+    return yfinance
+
+
+def _yahoo_session():
+    """yfinance's shared connection (one cookie and access token for the whole process)."""
+    return _yf().data.YfData()
+
+
+_token_lock = threading.Lock()
+
+
+def _yahoo_token():
+    """The access token ("crumb") yfinance is using now (None before its first request)."""
+    try:
+        return _yahoo_session()._crumb
+    except Exception:  # yfinance changed its internals
+        return None
+
+
+def _renew_yahoo_token(bad) -> None:
+    """Sign in to Yahoo again if ``bad`` is still the token in use.
+
+    yfinance shares one cookie and token between all threads, and parallel requests can leave it with a token that
+    doesn't match its cookie. Yahoo then answers "Invalid Crumb" to every company-data request until the app
+    restarts, and retrying with the same token can't help. The first thread to notice renews it for everyone."""
+    try:
+        y = _yahoo_session()
+        with _token_lock:
+            if y._crumb != bad:
+                return  # another thread already renewed it
+            with y._cookie_lock:
+                y._crumb = y._cookie = None
+                y._session.cookies.clear()
+            y._get_cookie_and_crumb(10)
+    except Exception as e:  # pragma: no cover - network, or yfinance changed its internals
+        log.warning("couldn't renew the Yahoo token: %s", e)
 
 
 def _naive(idx: pd.Index) -> pd.Index:
@@ -141,7 +209,7 @@ def _naive(idx: pd.Index) -> pd.Index:
 # ---------------------------------------------------------------------------
 
 
-@ttl_cache(900)
+@ttl_cache(900, stale=900)
 def history(symbol: str, period: str = "5y", interval: str = "1d") -> pd.DataFrame:
     try:
         df = _yf().Ticker(symbol).history(period=period, interval=interval, auto_adjust=True)
@@ -244,58 +312,68 @@ def _cached_panel(kind: str, symbols: tuple, period: str, fetch, key: str) -> di
     return frames
 
 
-@ttl_cache(1800)
-def download_prices(symbols: tuple, period: str = "2y", field: str = "Close", chunk: int = 150) -> pd.DataFrame:
-    """Batched adjusted-close download: one request per ``chunk`` tickers instead of one per ticker. Big panels
-    are kept on disk and only topped up with the latest days (see ``_cached_panel``)."""
-    frames = _cached_panel(f"prices-{field}", tuple(symbols), period,
-                           lambda syms, per: {field: _fetch_prices(syms, per, field, chunk)}, field)
-    return frames.get(field, pd.DataFrame())
+FIELDS = ("Open", "High", "Low", "Close", "Volume")
 
 
-def _fetch_prices(symbols: tuple, period: str, field: str, chunk: int) -> pd.DataFrame:
-    frames = []
+@ttl_cache(1800, stale=900)
+def download_prices(symbols: tuple, period: str = "2y", field: str = "Close") -> pd.DataFrame:
+    """Adjusted closes (or another ``field``), dates x tickers. Yahoo sends all five fields whatever is asked for, so a
+    big 1-2 year panel comes from the same saved copy as ``download_ohlcv`` instead of a second download; longer ones
+    keep only ``field``, to save memory."""
+    symbols = tuple(symbols)
+    if len(symbols) >= PANEL_MIN_SYMBOLS and period in ("1y", "2y"):
+        frames = download_ohlcv(symbols, period=period)
+    else:
+        frames = _cached_panel(f"prices-{field}", symbols, period, lambda syms, per: _fetch(syms, per, (field,)), field)
+    return frames.get(field, pd.DataFrame()).dropna(how="all")
+
+
+@ttl_cache(1800, stale=900)
+def download_ohlcv(symbols: tuple, period: str = "2y") -> dict:
+    """{"Open"|"High"|"Low"|"Close"|"Volume": DataFrame (dates x tickers)}. Big panels are kept on disk and only topped
+    up with the latest days (see ``_cached_panel``)."""
+    return _cached_panel("ohlcv", tuple(symbols), period, _fetch, "Close")
+
+
+def _fetch(symbols: tuple, period: str, fields: tuple = FIELDS, chunk: int = 150) -> dict:
+    """Download ``fields`` for many tickers from Yahoo, ``chunk`` at a time."""
+    parts: dict = {f: [] for f in fields}
     syms = list(dict.fromkeys(symbols))
 
-    def fetch(part: list, threads: bool) -> pd.DataFrame:
+    def get(part: list, threads: bool) -> dict:
         try:
             raw = _yf().download(part, period=period, auto_adjust=True, progress=False, threads=threads, group_by="column")
         except Exception as e:  # pragma: no cover - network
             log.warning("download chunk failed: %s", e)
-            return pd.DataFrame()
+            return {}
         if raw is None or raw.empty:
-            return pd.DataFrame()
+            return {}
         if isinstance(raw.columns, pd.MultiIndex):
-            return raw[field] if field in raw.columns.get_level_values(0) else pd.DataFrame()
-        return raw[[field]].rename(columns={field: part[0]})
+            got = {f: raw[f] for f in fields if f in raw.columns.get_level_values(0)}
+        else:
+            got = {f: raw[[f]].rename(columns={f: part[0]}) for f in fields if f in raw.columns}
+        # yfinance returns an all-empty column for a ticker that failed: drop it, so it counts as missing
+        ok = [c for c in next(iter(got.values())) if any(x[c].notna().any() for x in got.values())] if got else []
+        return {f: x[ok] for f, x in got.items()} if ok else {}
 
     for i in range(0, len(syms), chunk):
         part = syms[i:i + chunk]
-        sub = fetch(part, threads=True)
-        # yfinance's threaded download sometimes drops tickers on transient
-        # errors (e.g. its SQLite timezone cache reports "database is locked");
-        # retry those once, single-threaded.
-        missing = [s for s in part if s not in sub.columns or sub[s].isna().all()]
-        # ...but when the whole chunk came back empty Yahoo is down or blocking us, and retrying each ticker one
-        # by one would only queue up more timeouts (minutes, for a dashboard's worth of tickers).
-        if missing and (len(missing) < len(part) or len(part) <= 3):
-            retry = fetch(missing, threads=False)
-            if not retry.empty:
-                sub = pd.concat([sub.drop(columns=[c for c in retry.columns if c in sub.columns]), retry], axis=1)
-        if not sub.empty:
-            frames.append(sub)
-    if not frames:
-        return pd.DataFrame()
-    out = pd.concat(frames, axis=1)
-    out.index = _naive(out.index)
-    return out.loc[:, ~out.columns.duplicated()].dropna(how="all")
-
-
-@ttl_cache(1800)
-def download_ohlcv(symbols: tuple, period: str = "2y", chunk: int = 150) -> dict:
-    """Batched OHLCV download: {"Open"|"High"|"Low"|"Close"|"Volume": DataFrame (dates x tickers)}. Big panels
-    are kept on disk and only topped up with the latest days (see ``_cached_panel``)."""
-    return _cached_panel("ohlcv", tuple(symbols), period, lambda syms, per: _fetch_ohlcv(syms, per, chunk), "Close")
+        got = get(part, threads=True)
+        have = set(next(iter(got.values())).columns) if got else set()
+        missing = [x for x in part if x not in have]
+        # yfinance's threaded download sometimes drops tickers on transient errors (e.g. its SQLite timezone cache
+        # reports "database is locked"): retry those once, single-threaded. But when a whole chunk came back empty
+        # Yahoo is down or blocking us, and one timeout per ticker would take minutes.
+        again = get(missing, threads=False) if missing and (have or len(part) <= 3) else {}
+        for f in fields:
+            parts[f] += [x[f] for x in (got, again) if f in x]
+    out = {}
+    for f, frames in parts.items():
+        if frames:
+            df = pd.concat(frames, axis=1).sort_index()
+            df.index = _naive(df.index)
+            out[f] = df.loc[:, ~df.columns.duplicated()]
+    return out
 
 
 def point_in_time_ohlcv(symbols: tuple, period: str = "10y") -> dict:
@@ -318,45 +396,16 @@ def point_in_time_prices(symbols: tuple, period: str = "10y") -> pd.DataFrame:
     return vault.fill_close(c, members=sp500_members(c.index, c.columns)) if not c.empty else c
 
 
-def _fetch_ohlcv(symbols: tuple, period: str, chunk: int) -> dict:
-    fields = ("Open", "High", "Low", "Close", "Volume")
-    parts: dict = {f: [] for f in fields}
-    syms = list(dict.fromkeys(symbols))
-    for i in range(0, len(syms), chunk):
-        part = syms[i:i + chunk]
-        try:
-            raw = _yf().download(part, period=period, auto_adjust=True, progress=False, threads=True, group_by="column")
-        except Exception as e:  # pragma: no cover - network
-            log.warning("OHLCV chunk failed: %s", e)
-            continue
-        if raw is None or raw.empty:
-            continue
-        for f in fields:
-            if isinstance(raw.columns, pd.MultiIndex):
-                if f in raw.columns.get_level_values(0):
-                    parts[f].append(raw[f])
-            elif f in raw.columns:
-                parts[f].append(raw[[f]].rename(columns={f: part[0]}))
-    out = {}
-    for f, frames in parts.items():
-        if frames:
-            df = pd.concat(frames, axis=1)
-            df.index = _naive(df.index)
-            out[f] = df.loc[:, ~df.columns.duplicated()]
-    return out
-
-
 # ---------------------------------------------------------------------------
 # Fundamentals
 # ---------------------------------------------------------------------------
 
 
-@ttl_cache(3600)
+@ttl_cache(3600, stale=3600)
 def info(symbol: str) -> dict:
     d = {}
-    # Yahoo rate-limits shared hosts (e.g. Streamlit Cloud) in bursts; one
-    # short back-off usually gets the data instead of a page full of dashes.
     for attempt in range(3):
+        token = _yahoo_token()
         try:
             d = _yf().Ticker(symbol).info or {}
         except Exception as e:  # pragma: no cover - network
@@ -364,7 +413,10 @@ def info(symbol: str) -> dict:
             d = {}
         if len(d) > 5:
             break
-        time.sleep(0.8 * (attempt + 1))
+        if attempt == 0:
+            _renew_yahoo_token(token)  # usually a bad token: renew it and try again at once
+        elif attempt == 1:
+            time.sleep(1)  # or a burst limit on a shared host (e.g. Streamlit Cloud): one short back-off
     if not d.get("currentPrice") and not d.get("regularMarketPrice"):
         try:
             fi = _yf().Ticker(symbol).fast_info
@@ -410,15 +462,26 @@ def ttm(series: pd.Series, n: int = 4) -> float:
 
 @ttl_cache(6 * 3600)
 def analyst_data(symbol: str) -> dict:
+    # Each group comes from its own Yahoo page, so the groups load side by side (one after another took 2-3 seconds).
+    groups = (("recommendations_summary", "upgrades_downgrades", "calendar"), ("analyst_price_targets",),
+              ("earnings_estimate", "revenue_estimate", "growth_estimates", "eps_trend", "eps_revisions"),
+              ("institutional_holders", "insider_transactions"))
+
+    def load(attrs: tuple) -> dict:
+        t, got = _yf().Ticker(symbol), {}
+        for a in attrs:
+            try:
+                got[a] = getattr(t, a)
+            except Exception:
+                got[a] = None
+        return got
+
     out = {}
-    t = _yf().Ticker(symbol)
-    for attr in ("recommendations_summary", "upgrades_downgrades", "earnings_dates", "calendar",
-                 "earnings_estimate", "revenue_estimate", "growth_estimates", "eps_trend", "eps_revisions",
-                 "analyst_price_targets", "institutional_holders", "insider_transactions"):
-        try:
-            out[attr] = getattr(t, attr)
-        except Exception:
-            out[attr] = None
+    with ThreadPoolExecutor(max_workers=len(groups) + 1) as ex:
+        reports = ex.submit(earnings_history, symbol)  # shared with Forecasts and the scanner, and saved on disk
+        for got in ex.map(load, groups):
+            out.update(got)
+        out["earnings_dates"] = reports.result().head(12)
     return out
 
 
@@ -484,7 +547,7 @@ def earnings_histories(symbols: tuple, workers: int = 6) -> dict:
     return {s: f for s, f in zip(symbols, frames) if isinstance(f, pd.DataFrame) and not f.empty}
 
 
-@ttl_cache(12 * 3600)
+@ttl_cache(12 * 3600, stale=12 * 3600)
 def infos(symbols: tuple, workers: int = 10) -> pd.DataFrame:
     """``info`` for many symbols in parallel (used for peers and the scanner)."""
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -746,6 +809,22 @@ def industry_members(industry_key: str) -> list:
     return syms[:25]
 
 
+@ttl_cache(12 * 3600)
+def market_caps(symbols: tuple) -> pd.Series:
+    """Market value of many stocks in one request (``info`` needs three per stock)."""
+    try:
+        j = _yahoo_session().get_raw_json("https://query1.finance.yahoo.com/v7/finance/quote",
+                                          params={"symbols": ",".join(symbols), "formatted": "false"})
+        caps = {q["symbol"]: q.get("marketCap") for q in j["quoteResponse"]["result"]}
+        out = pd.to_numeric(pd.Series(caps, dtype=object), errors="coerce").reindex(list(symbols))
+        if out.notna().sum() >= len(symbols) / 2:
+            return out
+    except Exception as e:  # pragma: no cover - network, or yfinance changed its internals
+        log.info("batch quotes failed (%s); reading the stocks one by one", e)
+    df = infos(symbols)
+    return pd.to_numeric(df["marketCap"], errors="coerce") if "marketCap" in df else pd.Series(np.nan, index=list(symbols))
+
+
 def peers_for(symbol: str, inf: dict, max_peers: int = 15) -> list:
     """Same GICS sub-industry (else sector) peers from the S&P 500 table,
     falling back to yfinance sector/industry matching of the large-cap list."""
@@ -770,17 +849,16 @@ def peers_for(symbol: str, inf: dict, max_peers: int = 15) -> list:
     # size added, so its multiples aren't set by businesses a twentieth of its size.
     own = pd.to_numeric(pd.Series([inf.get("marketCap")]), errors="coerce").iloc[0]
     if peers and np.isfinite(own) and own > 0 and not row.empty:
-        mc = pd.to_numeric(infos(tuple(peers[:60])).get("marketCap"), errors="coerce")
+        mc = market_caps(tuple(peers[:60]))
         if not (mc >= own / 5).any():
             same = [x for x in tab[tab["Sector"] == row["Sector"].iloc[0]]["Symbol"] if x != symbol and x not in peers]
-            big = pd.to_numeric(infos(tuple(same[:80])).get("marketCap"), errors="coerce").dropna()
+            big = market_caps(tuple(same[:80])).dropna()
             near = (np.log(big / own).abs()).sort_values().index[:6].tolist()
             closest = (np.log(mc.dropna() / own).abs()).sort_values().index[:3].tolist()  # keep a few industry peers
             return (near + [x for x in closest if x not in near])[:max_peers]
     # Prefer peers closest in size.
     if len(peers) > max_peers:
-        caps = infos(tuple(peers[:60]))
-        mc = pd.to_numeric(caps.get("marketCap"), errors="coerce")
+        mc = market_caps(tuple(peers[:60]))
         target = inf.get("marketCap") or mc.median()
         peers = (np.log(mc / target).abs()).sort_values().index[:max_peers].tolist()
     return peers[:max_peers]
@@ -833,7 +911,7 @@ def _rss(url: str, source: str) -> list:
     return out
 
 
-@ttl_cache(900)
+@ttl_cache(900, stale=1800)
 def news(query: str, symbol: str | None = None) -> list:
     """News from yfinance (ticker feed), Yahoo RSS and Google News RSS."""
     import urllib.parse
@@ -988,6 +1066,8 @@ def market_history(period: str = "10y") -> pd.DataFrame:
 
 ALPACA_DATA = "https://data.alpaca.markets/v2"
 ALPACA_TIMEOUT = (5, 20)  # seconds to connect, seconds to read
+
+
 def yahoo_period(years: int) -> str:
     """The Yahoo download period that covers ``years`` (Yahoo has no 20y: longer spans download "max")."""
     return f"{years}y" if f"{years}y" in _PERIOD_DAYS else "max"

@@ -118,7 +118,7 @@ def factor_backtest(symbols: tuple, weights: tuple, with_earnings: bool, point_i
 @st.cache_data(ttl=3600, show_spinner=False)
 def sp500_gains() -> pd.Series:
     """Every S&P 500 stock's 6-month gain: the yardstick for Dive Zone's strength rank."""
-    sp = data.download_prices(tuple(data.universe("S&P 500")), period="2y")
+    sp = live.sp500_close()
     return leader_dip.six_month_gain(sp.ffill()).iloc[-1].dropna() if not sp.empty else pd.Series(dtype=float)
 
 
@@ -232,7 +232,7 @@ def leader_dip_tab():
     sw = live.switches().get("leader_dip", {})
     switch = sw.get("on")
     ref = sp500_gains()
-    ohlc = universe_ohlcv(tuple(px.columns))
+    ohlc = universe_ohlcv(req_syms)
     if "Close" in ohlc and not ohlc["Close"].empty:
         now = live.dive_zone_latest(ohlc, ref if len(ref) else None)
     else:
@@ -362,9 +362,9 @@ def breakout_tab():
                                if c in show]], width="stretch", column_config=cfg)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
 def universe_ohlcv(symbols: tuple) -> dict:
-    return data.download_ohlcv(symbols, period="2y")
+    """The scanned stocks' bars: the same saved panel the scan's closes come from."""
+    return {f: x[[c for c in px.columns if c in x]] for f, x in data.download_ohlcv(symbols, period="2y").items()}
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -392,7 +392,7 @@ def swing_tab():
                 f"{ui.h(sell_txt)}. {ui.h(swing.NOTE_UNTESTED.split(' The backtest')[0])} Strategy Lab can backtest it "
                 "on any stock.</div>", unsafe_allow_html=True)
     with st.spinner("Checking every stock against the rules…"):
-        sig = rule_signals(tuple(px.columns), json.dumps(rules_, sort_keys=True, default=str))
+        sig = rule_signals(req_syms, json.dumps(rules_, sort_keys=True, default=str))
     st.caption(f"Stocks whose buy rules all held at the {px.index[-1]:%b %d, %Y} close.")
     if sig.empty:
         st.info("No stock in this list meets the buy rules at the last close.")

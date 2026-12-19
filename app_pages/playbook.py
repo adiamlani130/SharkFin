@@ -193,22 +193,7 @@ TECH_SURVIVOR_NOTE = ("Stocks are only traded on days they were in the S&P 500, 
 # ---- Dive Zone ----------------------------------------------------------------
 @st.cache_data(ttl=12 * 3600, show_spinner=False)
 def ld_backtest(years: str, cash: str, slots: int, cost_bps: float) -> dict:
-    n = YEARS[years]
-    period = data.yahoo_period(n)
-    start = pd.Timestamp.now().normalize() - pd.DateOffset(years=n)
-    ohlcv = data.last_years(data.point_in_time_ohlcv(tuple(data.sp500_ever(start)), period=period), n)
-    if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
-        raise ValueError("Couldn't download prices for the S&P 500 right now.")
-    m = live.market_inputs(period)
-    if not len(m["spy"]):
-        raise ValueError("Couldn't download SPY, which the market switch needs.")
-    members = data.sp500_members(ohlcv["Close"].index, ohlcv["Close"].columns)
-    sr = leader_dip.sector_returns(ohlcv["Close"].index, ohlcv["Close"].columns, live.sector_map(), m["etf"])
-    return leader_dip.walk_forward(ohlcv, m["spy"], cash=cash, tbill_yields=data.tbill_yields(period), slots=slots,
-                                   cost_bps=cost_bps, rules="plus", vix=m["vix"] if len(m["vix"]) else None,
-                                   sector_ret3=sr, members=members,
-                                   misses=live.dive_zone_misses(ohlcv["Close"].columns),
-                                   market_open=m["spy_open"] if len(m["spy_open"]) else None)
+    return live.dive_zone_walk_forward(YEARS[years], cash, slots, cost_bps)
 
 
 def dive_zone_view():
@@ -547,6 +532,19 @@ def notes_view():
                   "had no edge at all. As a stand-alone strategy (own QQQ for months after a VIX spike, cash "
                   "otherwise) it trailed simply holding QQQ, so it isn't one. The lesson: <b>a VIX close above 30 is "
                   "a good time to add to long-term holdings</b>, not to sell. VIX peaked at 28 on Nov 5 2026.", "buy")
+    a, b = st.columns(2)
+    with a:
+        text_card("Dec 2026: 12 more ideas, none adopted",
+                  "Momentum, 52-week-high leaders, low volatility plus momentum, multi-asset trend, sector rotation, 2x "
+                  "Nasdaq above its 200-day, dual momentum, and four changes to the 70 / 30 plan, each with textbook "
+                  "settings fixed in advance. Eleven failed on 2006-21. Splitting Dive Zone's idle cash between SPY and "
+                  "gold scored better in both windows, but a gain that size has a 16-35% chance of being luck, and it "
+                  "did worse in 2013-21, so it isn't the default.", "sell")
+    with b:
+        text_card("Breakout Rider without hindsight",
+                  "Its record uses today's list of tech stocks, which flatters the past. The same rules on every S&amp;P "
+                  "500 stock of the date made <b>23.3% a year, Sharpe 0.81</b>, in the graded window, against 28.9% and "
+                  "0.95. Still well ahead of SPY's 12.5%, but expect something closer to the lower number.", "")
     ev = lab_table("crash_events")
     show = ev[["Event", "Events", "3 months avg", "6 months avg", "6 months up", "12 months avg", "12 months up", "Latest"]]
     with st.expander("QQQ after fear events, since 1999"):

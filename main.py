@@ -33,8 +33,9 @@ def reload_changed_sharkfin():
 
 reload_changed_sharkfin()
 
-from sharkfin import ui  # noqa: E402  (after set_page_config)
+from sharkfin import live, ui  # noqa: E402  (after set_page_config)
 
+live.warm()
 ui.setup()
 
 here = Path(__file__).parent

@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
 from sharkfin import (ai, catalysts, data, factors, leader_dip, levels, live, ratings, risk, sentiment, targets, ui,
                       valuation)
@@ -22,14 +21,12 @@ with top[0]:
 if not sym:
     st.stop()
 
+live.warm_stock(sym)  # peers, their earnings and the headlines, for the slower sections further down
 with st.spinner(f"Loading {sym}…"):
-    # Everything the page reads, fetched side by side instead of one after another as the page reaches it.
+    # Everything the first screen reads, fetched side by side instead of one after another as the page reaches it.
     ui.fetch_all([(data.info, (sym,)), (data.history, (sym, "5y")), (data.financials, (sym,)),
                   (data.quarterly_financials, (sym,)), (data.analyst_data, (sym,)), (data.market_history, ("5y",)),
-                  (data.download_prices, ((sym, "^GSPC"),), {"period": "3y"}),
-                  (data.download_prices, (tuple(data.universe("S&P 500")),), {"period": "2y"}),
-                  (data.download_prices, (tuple(data.SECTOR_ETFS.values()),), {"period": "2y"}),
-                  (live.market_inputs, ())])
+                  (data.download_prices, ((sym, "^GSPC"),), {"period": "3y"}), (data.risk_free_rate, ())])
     inf = data.info(sym)
     hist = data.history(sym, "5y")
 
@@ -104,18 +101,11 @@ def peer_table(symbol: str, inf_: dict) -> pd.DataFrame:
     return out[out[["P/E (fwd)", "P/E (ttm)", "EV/EBITDA", "EV/Sales", "P/B"]].notna().any(axis=1)]
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
 def index_panel():
     """S&P 500 closes (2 years) and GICS sectors: the yardstick for strength ranks, ratings and breadth."""
-    px_ = data.download_prices(tuple(data.universe("S&P 500")), period="2y")
+    px_ = live.sp500_close()
     tab = data.sp500_table().set_index("Symbol")
-    sec = tab["Sector"].reindex(px_.columns) if "Sector" in tab and not px_.empty else pd.Series(dtype=object)
-    return px_, sec
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def sector_etf_prices() -> pd.DataFrame:
-    return data.download_prices(tuple(data.SECTOR_ETFS.values()), period="2y")
+    return px_, tab["Sector"].reindex(px_.columns) if "Sector" in tab and not px_.empty else pd.Series(dtype=object)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -147,6 +137,54 @@ def stock_ratings(symbol: str, stock_close: pd.Series, inf_: dict) -> dict:
     return out
 
 
+def dive_zone_status() -> dict:
+    """The stock's Dive Zone checklist (ranked against the S&P 500)."""
+    idx_px, _ = index_panel()
+    ref_gains = leader_dip.six_month_gain(idx_px.ffill()).iloc[-1].dropna() if not idx_px.empty else None
+    mi = live.market_inputs()
+    sec_etf = live.sector_map().get(sym) or leader_dip.GICS_ETF.get(str(inf.get("sector", "")))
+    return leader_dip.stock_status(hist, ref_gains, mkt["Close"] if not mkt.empty else None,
+                                 vix=mi["vix"] if len(mi["vix"]) else None,
+                                 sector_close=mi["etf"][sec_etf] if sec_etf and sec_etf in mi["etf"] else None,
+                                 recent_miss=(leader_dip.missed_recently(ad.get("earnings_dates"), hist.index[-1])
+                                              if isinstance(ad.get("earnings_dates"), pd.DataFrame) else None))
+
+
+def sector_view():
+    idx_px, idx_sec = index_panel()
+    sc = ratings.sector_context(sym, hist["Close"], inf.get("sector"), live.market_inputs()["etf"], idx_px, idx_sec)
+    rat = stock_ratings(sym, hist["Close"], {k: inf.get(k) for k in (
+        "industry", "industryKey", "sector", "marketCap", "trailingEps", "trailingPE", "dividendYield", "currentPrice",
+        "regularMarketPrice")})
+    if sc or rat:
+        st.subheader("Against its sector",
+                     help="Context more than a signal. In SharkFin's research none of the sector readings predicted the "
+                          "next month's return, and the Shark Score only tilted the odds a little (its top fifth beat the "
+                          "average stock in 55-62% of months).")
+    if sc:
+        ui.metrics([
+            {"label": f"{sc['gics']} ({sc['etf']}), 6 months", "value": ui.fmt_pct(sc["sector_6m"], 1, True),
+             "delta": f"#{sc['rank']} of {sc['n_sectors']} sectors", "delta_color": "off", "delta_arrow": "off",
+             "help": "The SPDR sector ETF's gain over the last 6 months, and where that ranks among the sector ETFs."},
+            {"label": "Sector breadth", "value": ui.fmt_pct(sc["breadth"], 0) if np.isfinite(sc["breadth"]) else None,
+             "delta": f"of {sc['breadth_n']} S&P 500 stocks", "delta_color": "off", "delta_arrow": "off",
+             "help": "Share of the sector's S&P 500 stocks above their 200-day average. Above ~60% is a broad uptrend."},
+            {"label": "Sector off its high", "value": ui.fmt_pct(sc["off_high"], 1),
+             "help": "How far the sector ETF is below its highest close of the past year."},
+            {"label": f"{sym} vs its sector, 6 months", "value": ui.fmt_pct(sc["vs_sector"], 1, True) if np.isfinite(sc["vs_sector"]) else None,
+             "delta": f"{sym} {ui.fmt_pct(sc['stock_6m'], 1, True)}", "delta_color": "off", "delta_arrow": "off",
+             "help": "The stock's 6-month gain minus its sector ETF's."},
+        ], key="sector")
+    if rat:
+        ui.metrics([{"label": ratings.NAMES[k], "value": f"{rat[k]:.0f}" if np.isfinite(rat.get(k, np.nan)) else None,
+                     "help": ratings.HELP[k]} for k in ("Shark Score", "Value", "Momentum", "Earnings", "Pullback", "Risk")],
+                   key="sharkratings")
+        st.caption(f"SharkFin Ratings, 0 to 100, where 50 is the middle of the sector. Momentum, Pullback and Risk are "
+                   f"ranked against the {rat['n_sector']} S&P 500 stocks in {rat['sector'] or 'its sector'}; Value and "
+                   f"Earnings against {max(rat['n_peers'] - 1, 0)} industry peers. Top Performers → Shark Score list "
+                   "ranks a whole index.")
+
+
 # ---------------------------------------------------------------------------
 # Shared data
 # ---------------------------------------------------------------------------
@@ -166,16 +204,6 @@ rev_g = ui.num(inf.get("revenueGrowth"))
 raw_beta, adj_beta = market_beta(sym)
 
 mkt = data.market_history("5y")
-with st.spinner("Ranking against the S&P 500…"):
-    idx_px, idx_sec = index_panel()
-ref_gains = leader_dip.six_month_gain(idx_px.ffill()).iloc[-1].dropna() if not idx_px.empty else None
-mi = live.market_inputs()
-sec_etf = live.sector_map().get(sym) or leader_dip.GICS_ETF.get(str(inf.get("sector", "")))
-ld = leader_dip.stock_status(hist, ref_gains, mkt["Close"] if not mkt.empty else None,
-                             vix=mi["vix"] if len(mi["vix"]) else None,
-                             sector_close=mi["etf"][sec_etf] if sec_etf and sec_etf in mi["etf"] else None,
-                             recent_miss=(leader_dip.missed_recently(ad.get("earnings_dates"), hist.index[-1])
-                                          if isinstance(ad.get("earnings_dates"), pd.DataFrame) else None))
 zones = levels.sr_zones(hist)
 resistance, support = levels.nearest_levels(hist, zones)
 weekly = levels.weekly_trend(hist["Close"])
@@ -250,37 +278,7 @@ with tabs[0]:
         ("Employees", f"{int(inf['fullTimeEmployees']):,}" if inf.get("fullTimeEmployees") else None),
     ])
 
-    sc = ratings.sector_context(sym, hist["Close"], inf.get("sector"), sector_etf_prices(), idx_px, idx_sec)
-    rat = stock_ratings(sym, hist["Close"], {k: inf.get(k) for k in (
-        "industry", "industryKey", "sector", "marketCap", "trailingEps", "trailingPE", "dividendYield", "currentPrice",
-        "regularMarketPrice")})
-    if sc or rat:
-        st.subheader("Against its sector",
-                     help="Context more than a signal. In SharkFin's research none of the sector readings predicted the "
-                          "next month's return, and the Shark Score only tilted the odds a little (its top fifth beat the "
-                          "average stock in 55-62% of months).")
-    if sc:
-        ui.metrics([
-            {"label": f"{sc['gics']} ({sc['etf']}), 6 months", "value": ui.fmt_pct(sc["sector_6m"], 1, True),
-             "delta": f"#{sc['rank']} of {sc['n_sectors']} sectors", "delta_color": "off", "delta_arrow": "off",
-             "help": "The SPDR sector ETF's gain over the last 6 months, and where that ranks among the sector ETFs."},
-            {"label": "Sector breadth", "value": ui.fmt_pct(sc["breadth"], 0) if np.isfinite(sc["breadth"]) else None,
-             "delta": f"of {sc['breadth_n']} S&P 500 stocks", "delta_color": "off", "delta_arrow": "off",
-             "help": "Share of the sector's S&P 500 stocks above their 200-day average. Above ~60% is a broad uptrend."},
-            {"label": "Sector off its high", "value": ui.fmt_pct(sc["off_high"], 1),
-             "help": "How far the sector ETF is below its highest close of the past year."},
-            {"label": f"{sym} vs its sector, 6 months", "value": ui.fmt_pct(sc["vs_sector"], 1, True) if np.isfinite(sc["vs_sector"]) else None,
-             "delta": f"{sym} {ui.fmt_pct(sc['stock_6m'], 1, True)}", "delta_color": "off", "delta_arrow": "off",
-             "help": "The stock's 6-month gain minus its sector ETF's."},
-        ], key="sector")
-    if rat:
-        ui.metrics([{"label": ratings.NAMES[k], "value": f"{rat[k]:.0f}" if np.isfinite(rat.get(k, np.nan)) else None,
-                     "help": ratings.HELP[k]} for k in ("Shark Score", "Value", "Momentum", "Earnings", "Pullback", "Risk")],
-                   key="sharkratings")
-        st.caption(f"SharkFin Ratings, 0 to 100, where 50 is the middle of the sector. Momentum, Pullback and Risk are "
-                   f"ranked against the {rat['n_sector']} S&P 500 stocks in {rat['sector'] or 'its sector'}; Value and "
-                   f"Earnings against {max(rat['n_peers'] - 1, 0)} industry peers. Top Performers → Shark Score list "
-                   "ranks a whole index.")
+    sector_box = st.container()  # filled in last: it needs the S&P 500's prices and the peers' earnings
     if inf.get("longBusinessSummary"):
         with st.expander("What the company does"):
             st.write(inf["longBusinessSummary"])
@@ -530,6 +528,8 @@ def zone_study() -> pd.DataFrame:
 
 
 with tabs[2]:
+    with st.spinner("Ranking against the S&P 500…"):
+        ld = dive_zone_status()
     if not np.isfinite(pt["target"]):
         st.info(f"Not enough valuation data for a price target on {sym} (no cash-flow model, peer multiples or analyst "
                 "targets).")
@@ -812,5 +812,8 @@ if ai.available():
                               for a in ranked[:15]],
             }
             st.write_stream(ai.stream_report(dossier))
+
+with sector_box, st.spinner("Comparing with its sector…"):
+    sector_view()
 
 ui.disclaimer()

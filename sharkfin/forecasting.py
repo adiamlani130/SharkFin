@@ -142,6 +142,10 @@ class MeanModel:
     def forecast(self, log_price: pd.Series, horizon: int, ohlcv: pd.DataFrame | None = None) -> np.ndarray:
         raise NotImplementedError
 
+    def at_horizon(self, log_price: pd.Series, horizon: int, ohlcv: pd.DataFrame | None = None) -> float:
+        """The forecast for day ``horizon`` only, which is all the walk-forward test scores."""
+        return float(self.forecast(log_price, horizon, ohlcv)[-1])
+
 
 class RandomWalk(MeanModel):
     name = "Random Walk"
@@ -254,14 +258,22 @@ class GradientBoostingML(MeanModel):
         self.anchors = anchors
 
     def forecast(self, log_price, horizon, ohlcv=None):
+        preds = {0: 0.0, **self._fit(log_price, sorted({a for a in self.anchors if a < horizon} | {horizon}), ohlcv)}
+        hs = np.array(sorted(preds))
+        return np.interp(np.arange(1, horizon + 1), hs, np.array([preds[h] for h in hs]))
+
+    def at_horizon(self, log_price, horizon, ohlcv=None):
+        return self._fit(log_price, [horizon], ohlcv)[horizon]  # the shorter anchors only shape the path in between
+
+    def _fit(self, log_price, anchors: list, ohlcv) -> dict:
+        """One model per anchor: {days ahead: predicted log return}."""
         from sklearn.ensemble import HistGradientBoostingRegressor
 
         if ohlcv is None:
             ohlcv = pd.DataFrame({"Close": np.exp(log_price)})
         feats = build_features(ohlcv)
         lp = np.log(ohlcv["Close"])
-        anchors = sorted({a for a in self.anchors if a < horizon} | {horizon})
-        preds = {0: 0.0}
+        preds = {}
         x_now = feats.iloc[[-1]]
         for h in anchors:
             y = lp.shift(-h) - lp
@@ -280,9 +292,7 @@ class GradientBoostingML(MeanModel):
             # Shrink toward zero in proportion to in-sample noise (predictions of
             # returns are notoriously over-confident).
             preds[h] = float(model.predict(x_now)[0]) * 0.5
-        hs = np.array(sorted(preds))
-        vals = np.array([preds[h] for h in hs])
-        return np.interp(np.arange(1, horizon + 1), hs, vals)
+        return preds
 
 
 DEFAULT_MODELS = (RandomWalk, BayesianDrift, ArimaModel, DampedTrendETS, GradientBoostingML)
@@ -355,7 +365,7 @@ def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10,
         realized.append(actual)
         for m in models:
             try:
-                f = float(m.forecast(lph, horizon, hist)[-1])
+                f = m.at_horizon(lph, horizon, hist)
             except Exception:
                 f = 0.0
             preds[m.name].append(f)
