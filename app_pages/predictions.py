@@ -36,7 +36,9 @@ def run_forecast(symbol: str, horizon: int, n_origins: int):
     if hist.empty:
         return None, None
     hist = hist.iloc[-2520:]
-    return forecasting.ensemble_forecast(hist, symbol, horizon=horizon, n_origins=n_origins), hist
+    earn = data.earnings_history(symbol)
+    return forecasting.ensemble_forecast(hist, symbol, horizon=horizon, n_origins=n_origins,
+                                         earnings=earn if isinstance(earn, pd.DataFrame) else None), hist
 
 
 with st.spinner(f"Loading {sym}…"):
@@ -89,8 +91,16 @@ fig.add_trace(go.Scatter(x=x0 + list(q.index), y=[last] + list(res.expected_pric
 fig.update_layout(title=dict(text=f"{sym}: where the price could be in {horizon_lbl}"),
                   hovermode="x unified", yaxis_tickprefix="$")
 ui.plotly(fig, 460)
-st.caption("The shaded bands hold half, 8 in 10 and 9 in 10 of the simulated outcomes. Price models can't see news "
-           "or earnings coming, so read the drivers below with them.", help=tip("fan_chart"))
+n_rep = len(res.report_steps)
+rep = ("" if not n_rep else
+       " The earnings report due in this window is built in: it adds a move drawn from the stock's own last 12 report days."
+       if n_rep == 1 else
+       f" The {n_rep} earnings reports due in this window are built in: each adds a move drawn from the stock's own last "
+       "12 report days.")
+st.caption("The shaded bands hold half, 8 in 10 and 9 in 10 of the simulated outcomes." + rep + " Price models can't "
+           "see news coming, so read the drivers below with them.", help=tip("fan_chart"))
+if res.drift_note:
+    st.caption(res.drift_note)
 
 # ---- What moves it over this timeframe ------------------------------------------------------------------
 
@@ -128,6 +138,7 @@ st.markdown(f"<div class='sf-today' style='--c:var(--sf-accent)'><div class='tx'
 # ---- Earnings and catalysts ------------------------------------------------------------------
 
 st.subheader("Earnings and catalysts")
+fed = forecasting.next_fed_decision(hist.index[-1])
 tgt = ui.num(inf.get("targetMeanPrice"))
 ui.metrics([
     {"label": "Next report", "value": f"{er['next']:%b %d}" if er["next"] is not None else None,
@@ -141,6 +152,10 @@ ui.metrics([
      "help": "The average 12-month target. Targets tend to run a few points too high."},
     {"label": "Estimates, 30 days", "value": ui.fmt_pct(est["chg30"], 1, True) if np.isfinite(est["chg30"]) else None,
      "help": "How the consensus EPS estimate for next year changed over the last 30 days."},
+    {"label": "Next Fed decision", "value": f"{fed:%b %d}" if fed is not None else None,
+     "help": "Fed decision days moved S&P 500 stocks about 1.2x as much as a normal day in 2021-26: too little to "
+             "change a forecast range, but worth knowing. Inflation (CPI) release days showed no extra movement in "
+             "single stocks."},
 ], key="fc_cat")
 if not er["history"].empty:
     h = er["history"].head(4)

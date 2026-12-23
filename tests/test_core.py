@@ -171,9 +171,17 @@ def test_implied_prices_from_peers():
 
 
 def test_fair_value_blend():
-    out = valuation.fair_value_summary(100, {"a": (120, 1), "b": (150, 1), "c": (np.nan, 1)})
+    out = valuation.fair_value_summary(100, {"DCF": (120, 1), "Peer multiples": (150, 1), "c": (np.nan, 1)})
     assert out["fair_value"] == pytest.approx(np.sqrt(120 * 150))
-    assert out["label"] == "Significantly undervalued"
+    assert out["n_methods"] == 2 and out["label"] == "Fairly valued"  # +20% and +50% rank 60th and 72nd in the S&P 500
+    assert valuation.fair_value_summary(100, {"DCF": (500, 1), "Peer multiples": (300, 1)})["label"] == "Significantly undervalued"
+    # A quality grower the DCF calls 40% too dear, peers 23% too dear, analysts 38% cheap: fair for the S&P 500
+    msft = valuation.fair_value_summary(100, {"DCF": (60, 0.4), "Peer multiples": (77, 0.4), "Analyst targets": (138, 0.2)})
+    assert msft["label"] == "Fairly valued" and 30 <= msft["percentile"] <= 70
+    one = valuation.fair_value_summary(100, {"DCF": (10, 1)})  # one method alone is never "significantly" anything
+    assert one["label"] == "Overvalued"
+    both = valuation.fair_value_summary(100, {"DCF": (10, 1), "Peer multiples": (25, 1)})
+    assert both["label"] == "Significantly overvalued"
 
 
 # --------------------------------------------------------------------- factors
@@ -355,23 +363,25 @@ def test_sector_relative_ratings(price_panel):
     from sharkfin import factors, ratings
     from tests import fakes
     sectors = pd.Series(["A"] * 20 + ["B"] * 20, index=price_panel.columns)
-    info = pd.DataFrame({"trailingEps": np.linspace(-1, 8, 40), "dividendYield": np.linspace(0, 0.04, 40),
-                         "currentPrice": price_panel.iloc[-1].values}, index=price_panel.columns)
+    px_ = price_panel.iloc[-1].values
+    info = pd.DataFrame({"trailingEps": np.linspace(-1, 8, 40), "currentPrice": px_, "marketCap": np.full(40, 1e10),
+                         "freeCashflow": np.linspace(-1, 8, 40) * 1e8, "totalRevenue": np.linspace(1, 40, 40) * 1e8,
+                         "returnOnEquity": np.linspace(-0.1, 0.4, 40), "grossMargins": np.linspace(0.1, 0.7, 40)},
+                        index=price_panel.columns)
     ef = factors.earnings_factor_frame({s: fakes.earnings_history(s) for s in price_panel.columns})
     rat = ratings.ratings(price_panel, sectors, info, ef)
-    for k in ("Shark Score", "Value", "Momentum", "Earnings", "Pullback", "Risk"):
+    for k in ("Shark Score", "Value", "Quality", "Momentum", "Earnings", "Pullback", "Risk"):
         assert rat[k].dropna().between(0, 100).all() and rat[k].notna().sum() >= 30, k
     # Ranked within each sector: every sector's ranks span the same range.
     assert rat.groupby(sectors)["Momentum"].max().round(6).nunique() == 1
-    # Cheaper stocks (higher earnings and dividend yield, later columns here) rate higher on Value.
+    # Cheaper stocks (higher earnings, cash-flow and sales yields, later columns here) rate higher on Value.
     assert np.corrcoef(rat["Value"], np.arange(40))[0, 1] > 0.3
     # Momentum follows relative strength: the planted winners (higher columns) climb better.
     assert np.corrcoef(rat["mom_12_1"], np.arange(40))[0, 1] > 0.3
     assert np.corrcoef(rat["Momentum"], rat["mom_12_1"].groupby(sectors).rank())[0, 1] > 0.6
-    assert rat["Shark Score"].round(6).equals(rat[["Value", "Momentum", "Earnings"]].mean(axis=1).round(6))
-    top = ratings.score_list(rat, n=5)
-    assert len(top) <= 5 and top["Shark Score"].is_monotonic_decreasing and (top["Risk"] <= 50).all()
-    assert ratings.shark_score({"Value": 80.0, "Momentum": 40.0, "Earnings": np.nan}) == 60.0
+    assert np.corrcoef(rat["Quality"], np.arange(40))[0, 1] > 0.3
+    assert rat["Shark Score"].round(6).equals(rat[["Value", "Quality", "Momentum"]].mean(axis=1).round(6))
+    assert ratings.shark_score({"Value": 80.0, "Momentum": 40.0, "Quality": np.nan}) == 60.0
     assert np.isnan(ratings.shark_score({"Value": 80.0}))
     # Without company data only Momentum counts.
     bare = ratings.ratings(price_panel, sectors)
@@ -1020,3 +1030,28 @@ def test_treasury_yields_are_read_from_the_official_file(monkeypatch):
     data._cache.clear()
     monkeypatch.setattr(data, "CALL_DIR", data.CALL_DIR / "empty")
     assert data.treasury_yields().empty  # unreachable: empty, and the callers fall back to Yahoo
+
+
+def test_forecast_widens_for_reports_and_drifts_after_big_beats():
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2022-01-03", periods=800)
+    lr = pd.Series(rng.normal(0, 0.01, len(idx)), index=idx)
+    rep_days = idx[60::63]
+    lr[rep_days] = rng.choice([-0.12, 0.12], len(rep_days))  # big moves on report days
+    times = [pd.Timestamp(d) + pd.Timedelta(hours=8) for d in rep_days]  # before the open: reacts the same day
+    nxt = idx[-1] + pd.offsets.BDay(5)
+    earn = pd.DataFrame({"Surprise(%)": [20.0] * len(times) + [np.nan]},
+                        index=pd.DatetimeIndex(times + [nxt + pd.Timedelta(hours=16)]).tz_localize("America/New_York"))
+    days, ahead = forecasting.report_days(earn, idx)
+    assert set(days) == set(rep_days) and ahead == [nxt + pd.offsets.BDay(1)]
+    steps = forecasting.event_steps(idx[-1], ahead, 21)
+    assert steps == [6]
+    _, plain = forecasting.garch_with_events(lr, pd.DatetimeIndex([]), [], 21, 2000)
+    _, ev = forecasting.garch_with_events(lr, days, steps, 21, 2000)
+    assert ev[:, 4].std() < plain[:, 4].std() * 1.05  # before the report: ordinary-day risk only
+    assert ev[:, -1].std() > plain[:, -1].std() * 1.15  # after it: the report's typical move is in the range
+    # The last report (20% beat) was 800 - 1 - index of the last report day sessions ago: drift only if within 63.
+    d, note = forecasting.earnings_drift(earn.iloc[:-1], idx[: int(idx.get_loc(rep_days[-1])) + 10], 63)
+    assert d[-1] > 0 and "more than 15%" in note
+    d0, _ = forecasting.earnings_drift(earn.iloc[:-1], idx, 63)
+    assert not d0.any() if len(idx) - 1 - int(idx.get_loc(rep_days[-1])) >= 63 else d0[-1] > 0

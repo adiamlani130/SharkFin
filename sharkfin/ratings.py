@@ -1,16 +1,18 @@
-"""SharkFin Ratings: five ratings and an overall Shark Score, each a percentile within the stock's own sector
+"""SharkFin Ratings: six ratings and an overall Shark Score, each a percentile within the stock's own sector
 (0-100, where 50 is the sector's middle stock).
 
-  Value     earnings yield (trailing EPS / price) and dividend yield.
-  Momentum  the past year's gain skipping the last month, and how steady the climb was (share of up days minus
-            down days).
-  Earnings  the last quarter's EPS surprise and the run of quarters that beat estimates.
-  Pullback  how far the stock fell over the last month (a bigger drop scores higher).
-  Risk      volatility and the worst drop over the past year (higher = riskier). Shown for context only.
+  Value     five multiples against the sector: earnings yield (P/E), free-cash-flow yield, sales yield (P/S),
+            EBITDA / enterprise value and book / price.
+  Quality   return on equity, return on assets, gross margin and cash conversion (operating cash flow vs profit).
+  Momentum  the past year's gain skipping the last month, and how steady the climb was.
+  Earnings  the last quarter's EPS surprise and the run of quarters that beat estimates. Context.
+  Pullback  how far the stock fell over the last month (a bigger drop scores higher). Context.
+  Risk      volatility and the worst drop over the past year (higher = riskier). Context.
 
-The Shark Score averages Value, Momentum and Earnings, the three themes that pointed the right way in both
-halves of SharkFin's 2002-2026 test on point-in-time S&P 500 members. Pullback helped in 2002-12 but not after,
-and lower risk cost return, so neither counts toward the score.
+The Shark Score averages Value, Quality and Momentum. SharkFin's Dec 2026 study rebuilt all three from SEC filings
+for every S&P 500 member since 2010: no ranking (these, each multiple alone, or a machine-learning blend) reliably
+picked the next year's winners, but the Shark list (the six safety rules, then the highest Shark Scores) cut the
+share of picks that lost 20%+ within a year from 10-14% to 6-8%.
 """
 
 from __future__ import annotations
@@ -18,28 +20,22 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-SCORE_PARTS = ("Value", "Momentum", "Earnings")
-LIST_RESULT = ("The list takes the 20 highest Shark Scores among stocks with a steady past-year climb and no more risk "
-               "than their sector's middle stock, re-checked each Friday. A stock is sold once it drops out of the top 60, "
-               "and the list sits in cash while the S&amp;P 500 is below its 10-month average. Over 2005-2026 that made "
-               "about 9-10% a year in both halves with a worst drop of 20%; holding every S&amp;P 500 stock equally made "
-               "12% a year but fell 56% at worst.")
-NAMES = {"Shark Score": "Shark Score", "Value": "Value", "Momentum": "Momentum", "Earnings": "Earnings",
-         "Pullback": "Pullback", "Risk": "Risk"}
+SCORE_PARTS = ("Value", "Quality", "Momentum")
+NAMES = {"Shark Score": "Shark Score", "Value": "Value", "Quality": "Quality", "Momentum": "Momentum",
+         "Earnings": "Earnings", "Pullback": "Pullback", "Risk": "Risk"}
 HELP = {
-    "Shark Score": "The average of the Value, Momentum and Earnings ratings: 0-100 against the stock's sector, where "
-                   "50 is the middle stock. It counts only the three themes that held up in both halves of SharkFin's "
-                   "2002-2026 test.",
-    "Value": "Earnings yield (trailing EPS / price) and dividend yield, against the sector. Higher = cheaper. The "
-             "steadiest theme in the 2002-2026 test.",
+    "Shark Score": "The average of the Value, Quality and Momentum ratings: 0-100 against the stock's sector, where 50 "
+                   "is the middle stock.",
+    "Value": "Five multiples against the sector: P/E, price to free cash flow, price to sales, EV/EBITDA and price to "
+             "book. Higher = cheaper than its sector.",
+    "Quality": "Return on equity, return on assets, gross margin and how much of the profit arrives as cash, against "
+               "the sector. Higher = a more profitable, cash-rich business.",
     "Momentum": "The past year's gain, skipping the last month, and how steady the climb was, against the sector. "
                 "Higher = a stronger, smoother uptrend.",
     "Earnings": "The last quarter's EPS surprise and the run of quarters that beat estimates, against the sector. "
-                "Higher = beating estimates more, and more often.",
-    "Pullback": "How far the stock fell over the last month, against the sector. Higher = a bigger recent drop. Recent "
-                "losers bounced in 2002-12 but not reliably since, so it is not part of the Shark Score.",
-    "Risk": "Volatility and the worst drop over the past year, against the sector. Higher = riskier. Context only: "
-            "in the test, lower risk cost return.",
+                "Context: not part of the Shark Score.",
+    "Pullback": "How far the stock fell over the last month, against the sector. Higher = a bigger recent drop. Context.",
+    "Risk": "Volatility and the worst drop over the past year, against the sector. Higher = riskier. Context.",
 }
 
 # Sector names from Yahoo and from the S&P 500 (GICS) list, mapped to the SPDR sector ETFs.
@@ -103,13 +99,20 @@ def price_components(close: pd.DataFrame) -> pd.DataFrame:
 
 
 def value_inputs(info_df: pd.DataFrame) -> pd.DataFrame:
-    """Earnings yield (trailing) and dividend yield from Yahoo company data."""
+    """The five value multiples (as yields, higher = cheaper) and the quality inputs, from Yahoo company data."""
     g = lambda c: pd.to_numeric(info_df[c], errors="coerce") if c in info_df else pd.Series(np.nan, index=info_df.index)
     price = g("currentPrice").fillna(g("regularMarketPrice"))
+    mcap = g("marketCap").where(lambda x: x > 0)
+    ev = g("enterpriseValue").where(lambda x: x > 0)
     ey = (g("trailingEps") / price.where(price > 0)).fillna(1 / g("trailingPE").where(lambda x: x > 0))
-    dy = g("dividendYield")
-    dy = dy.where(dy < 0.3, dy / 100).fillna(0.0).clip(0, 0.15) if "dividendYield" in info_df else pd.Series(np.nan, index=info_df.index)
-    return pd.DataFrame({"earnings_yield": ey.clip(-0.5, 0.5), "dividend_yield": dy})
+    ni, ocf, rev = g("netIncomeToCommon"), g("operatingCashflow"), g("totalRevenue")
+    return pd.DataFrame({
+        "earnings_yield": ey.clip(-0.5, 0.5), "fcf_yield": (g("freeCashflow") / mcap).clip(-0.5, 0.5),
+        "sales_yield": (rev / mcap).clip(0, 20), "ebitda_ev": (g("ebitda") / ev).clip(-0.5, 0.5),
+        "book_yield": (1 / g("priceToBook").where(lambda x: x > 0)).clip(0, 20),
+        "roe": g("returnOnEquity").clip(-1, 1), "roa": g("returnOnAssets").clip(-0.5, 0.5),
+        "gross_margin": g("grossMargins").clip(-1, 1), "cash_conversion": ((ocf - ni) / rev.where(rev > 0)).clip(-1, 1),
+    })
 
 
 def ratings(close: pd.DataFrame, sectors: pd.Series | None, info_df: pd.DataFrame | None = None,
@@ -123,10 +126,11 @@ def ratings(close: pd.DataFrame, sectors: pd.Series | None, info_df: pd.DataFram
     out = pd.DataFrame(index=pc.index)
     if info_df is not None and not info_df.empty:
         vi = value_inputs(info_df.reindex(pc.index))
-        out["Value"] = _blend([rk(vi["earnings_yield"]), rk(vi["dividend_yield"])])
+        out["Value"] = _blend([rk(vi[c]) for c in ("earnings_yield", "fcf_yield", "sales_yield", "ebitda_ev", "book_yield")])
+        out["Quality"] = _blend([rk(vi[c]) for c in ("roe", "roa", "gross_margin", "cash_conversion")])
         pc = pc.join(vi)
     else:
-        out["Value"] = np.nan
+        out["Value"], out["Quality"] = np.nan, np.nan
     out["Momentum"] = _blend([rk(pc["mom_12_1"]), rk(pc["steady_climb"])])
     if earn_f is not None and not earn_f.empty:
         ef = earn_f.reindex(pc.index)
@@ -141,26 +145,15 @@ def ratings(close: pd.DataFrame, sectors: pd.Series | None, info_df: pd.DataFram
 
 
 def shark_score(r: pd.DataFrame | dict) -> pd.Series | float:
-    """Average of the available Value, Momentum and Earnings ratings (needs at least two, or Momentum alone when
+    """Average of the available Value, Quality and Momentum ratings (needs at least two, or Momentum alone when
     no company data was loaded at all)."""
     if isinstance(r, dict):
         vals = [r.get(k) for k in SCORE_PARTS if r.get(k) is not None and np.isfinite(r.get(k))]
         return float(np.mean(vals)) if len(vals) >= 2 else np.nan
     parts = r[list(SCORE_PARTS)]
     n = parts.notna().sum(axis=1)
-    need = 2 if parts[["Value", "Earnings"]].notna().any().any() else 1
+    need = 2 if parts[["Value", "Quality"]].notna().any().any() else 1
     return parts.mean(axis=1, skipna=True).where(n >= need)
-
-
-def score_list(rat: pd.DataFrame, n: int = 20) -> pd.DataFrame:
-    """The weekly list: the ``n`` highest Shark Scores among stocks whose past year was a steady climb (steadiness
-    in the top half of the list) and whose Risk is no higher than their sector's middle stock."""
-    r = rat.dropna(subset=["Shark Score"]).copy()
-    if "steady_climb" in r:
-        r = r[pd.to_numeric(r["steady_climb"], errors="coerce").rank(pct=True) >= 0.5]
-    r = r[r["Risk"].fillna(100) <= 50]
-    r["List rank"] = r["Shark Score"].rank(ascending=False, method="first")
-    return r.sort_values("Shark Score", ascending=False).head(n)
 
 
 def sector_context(symbol: str, stock_close: pd.Series, sector, etf_close: pd.DataFrame,

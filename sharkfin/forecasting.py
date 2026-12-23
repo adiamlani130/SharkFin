@@ -330,6 +330,8 @@ class ForecastResult:
     coverage_80: float
     n_backtest: int
     sample_paths: np.ndarray = field(repr=False, default=None)
+    report_steps: list = field(default_factory=list)  # trading days ahead of each report inside the horizon
+    drift_note: str = ""
 
     def at(self, h: int) -> dict:
         i = min(h, self.horizon) - 1
@@ -346,7 +348,108 @@ class ForecastResult:
         }
 
 
-def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10, step: int | None = None):
+def report_days(earnings: pd.DataFrame | None, index: pd.DatetimeIndex) -> tuple[pd.DatetimeIndex, list]:
+    """Earnings reaction days in ``index`` (the session that first trades on each report: the same day for a report
+    before noon, the next session for one after) and the upcoming report dates after the last row, from an
+    earnings table indexed by report time (``data.earnings_history``)."""
+    if not isinstance(earnings, pd.DataFrame) or earnings.empty or not len(index):
+        return pd.DatetimeIndex([]), []
+    idx = pd.DatetimeIndex(index).tz_localize(None) if getattr(index, "tz", None) else pd.DatetimeIndex(index)
+    times = pd.DatetimeIndex(earnings.index)
+    times = times.tz_convert("America/New_York").tz_localize(None) if times.tz is not None else times
+    past, ahead = [], []
+    for t in times:
+        day, after = t.normalize(), t.hour >= 12
+        if day <= idx[-1]:
+            i = idx.searchsorted(day, side="right" if after else "left")
+            if i < len(idx):
+                past.append(idx[i])
+        else:
+            ahead.append(day + pd.offsets.BDay(1) if after else day)
+    return pd.DatetimeIndex(sorted(set(past))), sorted(set(ahead))
+
+
+def event_steps(last: pd.Timestamp, upcoming: list, horizon: int) -> list[int]:
+    """Trading-day steps (1 = next session) at which upcoming reports land inside the horizon."""
+    out = []
+    for d in upcoming:
+        k = len(pd.bdate_range(pd.Timestamp(last) + pd.Timedelta(days=1), d))
+        if 1 <= k <= horizon:
+            out.append(k)
+    return out
+
+
+def event_jumps(log_ret: pd.Series, days: pd.DatetimeIndex, n: int = 12) -> np.ndarray | None:
+    """The stock's last ``n`` report-day log returns, de-meaned (at least 4 needed)."""
+    ev = log_ret[log_ret.index.isin(days)].iloc[-n:]
+    return (ev.values - ev.values.mean()) if len(ev) >= 4 else None
+
+
+def garch_with_events(log_ret: pd.Series, days: pd.DatetimeIndex, steps: list, horizon: int, n_paths: int,
+                      seed: int = 7) -> tuple[GarchFit, np.ndarray]:
+    """GARCH(1,1) paths fitted on ordinary days, plus one draw of the stock's own past report-day moves at each
+    scheduled report inside the horizon. Tested on 150 S&P 500 stocks, 2021-26: with a report inside a week the
+    plain GARCH 80% band held the price 58% of the time; with this, 78%."""
+    ordinary = log_ret[~log_ret.index.isin(days)] if len(days) else log_ret
+    g = fit_garch(ordinary.values)
+    sims = simulate_garch_paths(g, horizon, n_paths=n_paths, seed=seed)
+    jumps = event_jumps(log_ret, days) if steps else None
+    if jumps is not None:
+        rng = np.random.default_rng(seed + 1)
+        for k in steps:
+            sims[:, k - 1:] += rng.choice(jumps, size=(n_paths, 1))
+    return g, sims
+
+
+# Drift after a report, vs the S&P 500 over the next 63 trading days (12,600 reports by S&P 500 members, 2020-26).
+# Only the two that held in both 2020-23 and 2024-26 count, at three quarters of their size: a beat of more than
+# 15% (+1.6% then +2.3%) and a narrow beat of 0-5% (-1.1% both times, a beat that disappoints).
+DRIFT_DAYS = 63
+SURPRISE_DRIFT = ((15.0, np.inf, 0.0145, "beat estimates by more than 15%"),
+                  (0.0, 5.0, -0.008, "beat estimates by only 0-5%"))
+
+
+def earnings_drift(earnings: pd.DataFrame | None, index: pd.DatetimeIndex, horizon: int) -> tuple[np.ndarray, str]:
+    """Cumulative log drift over the horizon from the last report's surprise, spread evenly over the 63 trading
+    days after it, and a sentence saying why (empty when none applies)."""
+    out = np.zeros(horizon)
+    if not isinstance(earnings, pd.DataFrame) or "Surprise(%)" not in earnings or not len(index):
+        return out, ""
+    rep = earnings.dropna(subset=["Surprise(%)"])
+    days, _ = report_days(rep, index)
+    if rep.empty or not len(days):
+        return out, ""
+    last_t = pd.DatetimeIndex(rep.index).max()
+    sur = float(pd.to_numeric(rep.loc[rep.index == last_t, "Surprise(%)"], errors="coerce").iloc[0])
+    idx = pd.DatetimeIndex(index).tz_localize(None) if getattr(index, "tz", None) else pd.DatetimeIndex(index)
+    k = len(idx) - 1 - int(idx.get_loc(days[-1]))  # sessions since the reaction day
+    left = DRIFT_DAYS - k
+    for lo, hi, size, why in SURPRISE_DRIFT:
+        if lo < sur <= hi and left > 0 and np.isfinite(sur):
+            n = min(left, horizon)
+            out[:n] = np.log1p(size) / DRIFT_DAYS * np.arange(1, n + 1)
+            out[n:] = out[n - 1]
+            return out, (f"The last report {why} ({sur:+.0f}%); after such reports S&P 500 stocks drifted "
+                         f"{size / 0.75:+.1%} vs the market over the next 3 months, and {left} of those 63 trading days "
+                         "are still ahead, so the middle estimate includes the rest (at three quarters of that size).")
+    return out, ""
+
+
+FOMC_FILE = __import__("pathlib").Path(__file__).with_name("research_data") / "fomc_dates.csv"
+
+
+def next_fed_decision(after: pd.Timestamp) -> pd.Timestamp | None:
+    """The next scheduled FOMC decision day (the Fed's published calendar, through 2027)."""
+    try:
+        d = pd.to_datetime(pd.read_csv(FOMC_FILE)["date"])
+    except Exception:
+        return None
+    d = d[d > pd.Timestamp(after).tz_localize(None) if pd.Timestamp(after).tz else d > pd.Timestamp(after)]
+    return d.min() if len(d) else None
+
+
+def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10, step: int | None = None,
+                 days: pd.DatetimeIndex | None = None):
     """Re-fit each model at past origins and record out-of-sample errors of the
     cumulative log return at the full horizon."""
     lp = np.log(ohlcv["Close"])
@@ -370,14 +473,21 @@ def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10,
                 f = 0.0
             preds[m.name].append(f)
             errors[m.name].append(f - actual)
-        g = fit_garch(lph.diff().dropna().values[-1000:])
-        sims = simulate_garch_paths(g, horizon, n_paths=800, seed=o)[:, -1]
+        lr = lph.diff().dropna().iloc[-1000:]
+        days_ = days if days is not None else pd.DatetimeIndex([])
+        ahead = [d for d in days_ if d > lph.index[-1]][:8]
+        steps = [int(lp.index.get_loc(d)) - o for d in ahead if d in lp.index]
+        _, sims = garch_with_events(lr, days_[days_ <= lph.index[-1]], [k for k in steps if 1 <= k <= horizon],
+                                    horizon, 800, seed=o)
+        sims = sims[:, -1]
         garch_bands.append((np.quantile(sims, 0.10), np.quantile(sims, 0.90)))
     return origins, errors, preds, realized, garch_bands
 
 
 def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
-                      n_origins: int = 10, models=None, n_paths: int = 4000) -> ForecastResult:
+                      n_origins: int = 10, models=None, n_paths: int = 4000,
+                      earnings: pd.DataFrame | None = None) -> ForecastResult:
+    """``earnings`` (``data.earnings_history``) widens the bands for reports inside the horizon."""
     if len(ohlcv) < 320:
         raise ValueError("Need at least ~15 months of daily history for a validated forecast.")
     models = [m() for m in (models or DEFAULT_MODELS)]
@@ -385,7 +495,8 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
     lp = np.log(ohlcv["Close"])
     last = float(ohlcv["Close"].iloc[-1])
 
-    origins, errors, preds, realized, bands = walk_forward(ohlcv, horizon, models, n_origins)
+    days, upcoming = report_days(earnings, ohlcv.index)
+    origins, errors, preds, realized, bands = walk_forward(ohlcv, horizon, models, n_origins, days=days)
     realized_arr = np.array(realized)
     rw_mse = float(np.mean(realized_arr**2)) if len(realized_arr) else np.nan
 
@@ -428,10 +539,12 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
         paths[m.name] = last * np.exp(f)
         mu += s.weight * f
 
-    g = fit_garch(lp.diff().dropna().values[-1500:])
-    sims = simulate_garch_paths(g, horizon, n_paths=n_paths)
+    drift, drift_note = earnings_drift(earnings, ohlcv.index, horizon)
+    mu = mu + drift
+    steps = event_steps(ohlcv.index[-1], upcoming, horizon)
+    g, sims = garch_with_events(lp.diff().dropna().iloc[-1500:], days, steps, horizon, n_paths)
     # Model disagreement adds epistemic uncertainty on top of GARCH risk.
-    disagreement = np.sqrt(sum(s.weight * (np.log(paths[s.name] / last) - mu) ** 2 for s in scores))
+    disagreement = np.sqrt(sum(s.weight * (np.log(paths[s.name] / last) - (mu - drift)) ** 2 for s in scores))
     rng = np.random.default_rng(11)
     sims = sims + rng.standard_normal((n_paths, 1)) * disagreement[None, :]
     cum = mu[None, :] + sims
@@ -447,5 +560,6 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
         symbol=symbol, last_price=last, horizon=horizon, dates=dates, quantiles=qdf,
         expected_price=price_paths.mean(axis=0), prob_up=(price_paths > last).mean(axis=0),
         model_paths=paths, scores=scores, garch=g, coverage_80=coverage,
-        n_backtest=len(realized), sample_paths=price_paths[:60],
+        n_backtest=len(realized), sample_paths=price_paths[:60], report_steps=steps,
+        drift_note=drift_note,
     )
