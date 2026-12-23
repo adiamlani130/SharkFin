@@ -719,7 +719,6 @@ def init_state():
         ss.pop("_sf_unsaved", None)
         ss.portfolio = _load("portfolio")
         ss.watchlist = _load("watchlist")
-        ss.pop("swing_choice", None)
         ss._sf_owner = who.key
     ss.setdefault("portfolio", [])
     ss.setdefault("watchlist", [])
@@ -895,52 +894,24 @@ def guest_notice():
                 "Sign in (sidebar) to keep them private and saved.", icon=":material/lock:")
 
 
-def my_swing_rules() -> dict | None:
-    """The rule set the user saved from Strategy Lab as their swing strategy, if any."""
-    rows = _load("my_swing_strategy")
-    return rows[0] if rows and isinstance(rows[0], dict) else None
-
-
-def save_my_swing_rules(rules: dict) -> bool:
-    return save_list("my_swing_strategy", [rules])
-
-
-def swing_choice() -> str:
-    """The swing strategy picked anywhere in the app (shared by Top Performers and Research)."""
-    from . import swing
-
-    ss = st.session_state
-    if "swing_choice" not in ss:
-        saved = _load("swing_choice")
-        ss.swing_choice = saved[0] if saved and isinstance(saved[0], str) else swing.LEADER_DIP
-    if ss.swing_choice not in swing.choices(my_swing_rules()):
-        ss.swing_choice = swing.LEADER_DIP
-    return ss.swing_choice
-
-
-def set_swing_choice(name: str):
-    st.session_state.swing_choice = name
-    save_list("swing_choice", [name])
-
-
-def swing_picker(key: str) -> str:
-    """Select box for the swing strategy; the choice is remembered across pages and visits."""
-    from . import swing
-
-    current = swing_choice()
-    opts = swing.choices(my_swing_rules())
-    wkey = f"swing_pick_{key}"
-    if st.session_state.get(wkey) not in opts:
-        st.session_state[wkey] = current
-    return st.selectbox("Swing strategy", opts, key=wkey, on_change=lambda: set_swing_choice(st.session_state[wkey]),
-                        help="Dive Zone is SharkFin's tested default. Pick a Strategy Lab template, or save your own "
-                             "rules in Strategy Lab → Build and test → Use as my swing strategy. The choice applies on "
-                             "Top Performers and Research.")
-
-
 # ---------------------------------------------------------------------------
 # Widgets
 # ---------------------------------------------------------------------------
+
+
+def result_button(label: str, key: str, fn, *args, **button_kw) -> bool:
+    """A Run button whose result stays put. True when the caller should show ``fn(*args)``: it was pressed, it was
+    pressed earlier in this visit with the same settings, or the same result is already saved (from an earlier visit
+    or another visitor), so nothing is downloaded or recomputed again. Changing a setting brings the button back.
+    ``fn`` should be a ``data.ttl_cache`` function, which can say whether a result is saved."""
+    sig = repr(args)
+    if st.session_state.get(f"_ran_{key}") == sig:
+        return True
+    cached = getattr(fn, "cached", None)
+    if (cached is not None and cached(*args)) or st.button(label, key=key, **button_kw):
+        st.session_state[f"_ran_{key}"] = sig
+        return True
+    return False
 
 
 def symbol_picker(key: str, label: str = "Ticker or company", default: str | None = None) -> str | None:

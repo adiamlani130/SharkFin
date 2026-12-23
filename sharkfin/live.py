@@ -137,7 +137,7 @@ def dive_zone_misses(symbols) -> pd.DataFrame:
     return m[m["sym"].isin(set(symbols))] if len(m) else m
 
 
-@data.ttl_cache(1800)
+@data.ttl_cache(1800, disk=True)
 def leader_dip_today() -> pd.DataFrame:
     """Every S&P 500 stock's Dive Zone reading at the last close (signals have Signal == True)."""
     ohlc = sp500_ohlcv()
@@ -171,7 +171,7 @@ def dive_zone_walk_forward(years: int, cash: str, slots: int, cost_bps: float, r
                                    market_open=m["spy_open"] if len(m["spy_open"]) else None)
 
 
-@data.ttl_cache(1800)
+@data.ttl_cache(1800, disk=True)
 def breakout_today() -> pd.DataFrame:
     """Every tech stock's Breakout Rider reading at the last close."""
     ohlc = tech_ohlcv()

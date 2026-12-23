@@ -140,7 +140,7 @@ if px.empty:
 # ---------------------------------------------------------------------------
 st.subheader("Dig into a theme")
 names = {t.name: t for t in ranked}
-pick = st.selectbox("Theme", list(names), key="sp-theme", label_visibility="collapsed")
+pick = st.selectbox("Theme", list(names), key="sp-theme", label_visibility="collapsed", persist_state="session")
 t = names[pick]
 
 left, right = st.columns([1.15, 1], gap="large")

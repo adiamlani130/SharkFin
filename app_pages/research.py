@@ -231,11 +231,11 @@ with tabs[0]:
     glance = st.container()  # filled in once valuation is computed
 
     tf = st.segmented_control("Range", ["1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y"], default="1Y", key="rs_tf",
-                              label_visibility="collapsed")
+                              label_visibility="collapsed", persist_state="session")
     c2, c3 = st.columns(2)
     overlays = c2.multiselect("Overlays", ["SMA 20", "SMA 50", "SMA 200", "EMA 21", "Bollinger", "VWAP"],
-                              default=["SMA 50", "SMA 200"])
-    lower = c3.multiselect("Panels", ["Volume", "RSI", "MACD"], default=["Volume", "RSI"])
+                              default=["SMA 50", "SMA 200"], key="rs_ov", persist_state="session")
+    lower = c3.multiselect("Panels", ["Volume", "RSI", "MACD"], default=["Volume", "RSI"], key="rs_low", persist_state="session")
     days = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504, "5Y": 1260}
     if tf == "YTD":
         view = hist[hist.index.year == hist.index[-1].year]
@@ -595,7 +595,7 @@ with tabs[2]:
     st.markdown(f"<div class='sf-card sf-note'><b>Earnings.</b> {ui.h(earn['note'])}{ui.h(nxt)}<br><b>Insiders.</b> "
                 f"{ui.h(ins['note'])}<br><b>Volume.</b> {ui.h(vr['note'])}<br><b>Dive Zone.</b> {ui.h(ld['label'])}: "
                 f"{ui.h(ld['note'])}</div>", unsafe_allow_html=True)
-    st.caption("Swing signals for every stock are on Strategy Playbook and Top Performers → Swing setups. SEC filings, "
+    st.caption("Today's swing signals for every stock are on Strategy Playbook. SEC filings, "
                "8-K events and buybacks are on News Desk → Catalysts.")
 
 # ---------------------------------------------------------------------------
@@ -639,7 +639,8 @@ with tabs[3]:
                 st.dataframe(pd.DataFrame([(n, ui.fmt_num(v), w_) for n, v, w_ in z.components],
                                           columns=["Altman component", "Value", "Weight"]), hide_index=True, width="stretch")
 
-    period = st.segmented_control("Statements", ["Annual", "Quarterly"], default="Annual", key="fin_period")
+    period = st.segmented_control("Statements", ["Annual", "Quarterly"], default="Annual", key="fin_period",
+                                  persist_state="session")
     F = fin if period != "Quarterly" else qfin
     lines = {"Revenue": F.revenue(), "Gross profit": F.gross_profit(), "Operating income": F.ebit(),
              "Net income": F.net_income(), "Free cash flow": F.fcf()}
@@ -787,7 +788,10 @@ if ai.available():
     with tabs[5]:
         st.markdown("Claude reads everything SharkFin computed for this stock (valuation, quality, analyst data, "
                     "news and the price data) and writes a structured research note.")
-        if st.button("Write research note", type="primary"):
+        notes = st.session_state.setdefault("_ai_notes", {})  # one note per stock for this visit: each costs a call
+        note = notes.get(sym)
+        if st.button("Write it again" if note else "Write research note", type="secondary" if note else "primary",
+                     key="ai_note"):
             panel = ind.compute_all(hist)
             dossier = {
                 "symbol": sym, "name": name, "sector": inf.get("sector"), "industry": inf.get("industry"),
@@ -811,7 +815,9 @@ if ai.available():
                 "headlines": [{"title": a["title"], "sentiment": round(a["sentiment"], 2), "publisher": a.get("publisher")}
                               for a in ranked[:15]],
             }
-            st.write_stream(ai.stream_report(dossier))
+            notes[sym] = st.write_stream(ai.stream_report(dossier))
+        elif note:
+            st.markdown(note)
 
 with sector_box, st.spinner("Comparing with its sector…"):
     sector_view()

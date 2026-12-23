@@ -1,15 +1,11 @@
 """The Strategy Playbook: SharkFin's two researched strategies, Dive Zone (swing, days) and Tech Breakout Rider
 (trend, weeks to months), and how they combine.
 
-The Nov 2026 growth lab (``growth_lab.py``) replayed both on point-in-time data: the stocks that were actually in
-the S&P 500 on each date, 0.1% cost per side, through Nov 6 2026 (so the Oct-Nov 2026 tech selloff is in). Their
-daily returns since 2006 ship with the app (``research_data/growth_returns.csv``), so the page needs no download.
-The picking window is 2006 - Oct 2021; Oct 2021 - Nov 2026 is the out-of-sample grade. Sharpe ratios are after
-T-bills.
-
-The TQQQ Day + Night pair left the playbook in Nov 2026: SharkFin is aimed at mid-to-long-term growth investing,
-and a day-trading edge of 0.2-0.3% a trade that needs a check every 30 minutes doesn't fit it. Its code stays in
-``day_night.py``.
+Both are replayed on point-in-time data: the stocks that were actually in the S&P 500 on each date, 0.1% cost per
+side. Breakout Rider trades the tech and communication stocks that were members at the time, including ones that
+have since left. Their daily returns since 2006 ship with the app (``research_data/growth_returns.csv``), so the
+page needs no download. Settings were picked on 2006 - Oct 2021; Oct 13 2021 - Dec 18 2026 is the out-of-sample
+grade. Sharpe ratios are after T-bills.
 """
 
 from __future__ import annotations
@@ -23,7 +19,7 @@ from . import walkforward
 
 DATA = Path(__file__).with_name("research_data") / "growth_returns.csv"
 PICK = ("2006-01-03", "2021-10-12")
-GRADE = ("2021-10-13", "2026-11-06")
+GRADE = ("2021-10-13", "2026-12-18")
 
 LD, BR = "Dive Zone", "Tech Breakout Rider"
 COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq"}
@@ -31,24 +27,19 @@ WEIGHTS = {LD: 0.7, BR: 0.3}
 COLORS = {LD: "#2dd4a3", BR: "#4ea8ff", "Both (70 / 30)": "#f5a524", "S&P 500 (SPY)": "#8b95a7",
           "Nasdaq-100 (QQQ)": "#5f6b7d"}
 
-# Graded on Oct 13 2021 - Nov 6 2026 (out of sample; trade stats from the lab's own trade lists).
+# Graded on Oct 13 2021 - Dec 18 2026 (out of sample; trade stats from the backtests' own trade lists). Re-run
+# Dec 22 2026 with earnings misses to Dec 18 and Breakout Rider on the tech stocks that were members at the time.
 FACTS = {
-    # Re-run Dec 4 2026 (edge_lab.publish_dive_zone): stocks Yahoo dropped restored from the price vault, broken price
-    # feeds removed (a bad Paramount feed had added fake 2025 wins), and idle SPY cash traded at the open and close
-    # (swing_engine). Before: 28.9% a year, Sharpe 1.18, worst drop 22.7%, 2006-12 16.3% a year.
-    LD: {"return": 0.266, "sharpe": 1.14, "worst": -0.212, "win": 0.64, "edge": 0.014, "avg_win": 0.052,
-         "avg_loss": -0.055, "payoff": 0.95, "pf": 1.69, "trades_yr": 98, "hold": "5 days", "y2022": -0.055,
-         "nov2026": -0.188, "older": "14.1% a year in 2006-12, worst drop 16%, while SPY lost half in 2008",
-         "stress": "18.0% a year, Sharpe 0.77, with fills 0.25% worse on every buy and sell",
-         "before_crash": "32.4% a year, Sharpe 1.44, worst drop 21% (to Oct 12 2026)"},
-    BR: {"return": 0.289, "sharpe": 0.95, "worst": -0.306, "win": 0.48, "edge": 0.111, "avg_win": 0.36,
-         "avg_loss": -0.118, "payoff": 3.0, "pf": 2.80, "trades_yr": 29, "hold": "about 3 months", "y2022": -0.262,
-         "nov2026": -0.133, "older": "4.7% a year in 2006-12",
-         "stress": "8.6% a year without its 5 best stocks (SNDK, STX, NVDA, PLTR, MU)",
-         "before_crash": "33.2% a year, Sharpe 1.07 (to Oct 12 2026)"},
-    "S&P 500 (SPY)": {"return": 0.125, "sharpe": 0.56, "worst": -0.245, "y2022": -0.182, "nov2026": -0.055},
-    "Nasdaq-100 (QQQ)": {"return": 0.135, "sharpe": 0.50, "worst": -0.351, "y2022": -0.326, "nov2026": -0.121},
-    "Both (70 / 30)": {"return": 0.282, "sharpe": 1.22, "worst": -0.185, "y2022": -0.117},
+    LD: {"return": 0.280, "sharpe": 1.20, "worst": -0.212, "win": 0.64, "edge": 0.014, "avg_win": 0.053,
+         "avg_loss": -0.055, "payoff": 0.97, "pf": 1.72, "trades_yr": 97, "hold": "5 days", "y2022": -0.055,
+         "nov2026": -0.187, "older": "14.1% a year in 2006-12, worst drop 16%, while SPY lost half in 2008",
+         "stress": "19.4% a year, Sharpe 0.83, with fills 0.25% worse on every buy and sell"},
+    BR: {"return": 0.249, "sharpe": 0.85, "worst": -0.318, "win": 0.49, "edge": 0.101, "avg_win": 0.334,
+         "avg_loss": -0.126, "payoff": 2.6, "pf": 2.58, "trades_yr": 30, "hold": "about 3 months", "y2022": -0.264,
+         "nov2026": -0.161, "older": "6.5% a year in 2006-12"},
+    "S&P 500 (SPY)": {"return": 0.120, "sharpe": 0.53, "worst": -0.245, "y2022": -0.182, "nov2026": -0.055},
+    "Nasdaq-100 (QQQ)": {"return": 0.139, "sharpe": 0.51, "worst": -0.351, "y2022": -0.326, "nov2026": -0.121},
+    "Both (70 / 30)": {"return": 0.280, "sharpe": 1.22, "worst": -0.195, "y2022": -0.119},
 }
 
 

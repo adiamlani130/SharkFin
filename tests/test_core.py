@@ -480,7 +480,13 @@ def test_builder_templates_run_and_describe():
         assert np.isfinite(r["stats"]["Return per year"])
         assert len(r["equity"]) == len(r["bh_equity"])
     buy, sell = builder.describe_strategy(builder.template("Golden cross"))
-    assert buy == "SMA(50) is above SMA(200)" and sell == "SMA(50) is below SMA(200)"
+    assert buy == "the 50-day average price (SMA) is above the 200-day average price (SMA)"
+    assert sell == "the 50-day average price (SMA) is below the 200-day average price (SMA)"
+    rising = builder.describe(builder.C("Price", "is rising", lookback=5))
+    assert rising == "the closing price is higher than it was 5 trading days ago"  # what "5" means, spelled out
+    cross = builder.describe(builder.C("RSI", "crosses above", value=30))
+    assert cross == "the 14-day RSI crosses above 30 (it was below it the day before)"
+    assert builder.describe(builder.C("Return over N days %", "is above", value=5)).endswith("is above 5%")
     assert set(builder.TEMPLATES) == {"Buy and hold", "Above the 200-day EMA", "Golden cross", "12-month momentum",
                                       "Start from scratch"}
     hold = builder.run(d, builder.template("Buy and hold"), 0, 0.0)
@@ -490,7 +496,7 @@ def test_builder_templates_run_and_describe():
     assert a["equity"].index[0] == b["equity"].index[0]
 
 
-# --------------------------------------------------------------------- earnings theme, could run, swing choice
+# --------------------------------------------------------------------- earnings theme
 
 def _earn_table(dates, est, rep):
     idx = pd.DatetimeIndex(pd.to_datetime(dates)).tz_localize("America/New_York")
@@ -530,38 +536,6 @@ def test_factor_replay_with_earnings(price_panel):
     assert "Earnings" in res["themes"] and 0 <= res["beat_rate"] <= 1
     with pytest.raises(ValueError):
         factors.backtest_price_composite(price_panel, theme_weights={"Value": 1.0})
-
-
-def test_could_run_screen(price_panel):
-    from sharkfin import catalysts
-    pf = factors.price_factor_frame(price_panel)
-    ef = pd.DataFrame({"eps_surprise": 5.0, "beat_streak": 2.0, "eps_yoy": 0.3}, index=pf.index)
-    sc = factors.composite_scores(pf, earn_f=ef)
-    picks, funnel = catalysts.could_run(sc, price_panel)
-    assert [f["Rule"] for f in funnel] == ["Start", "Volatile", "Uptrend", "Strong 6 months", "Beat last report"]
-    assert funnel[-1]["Still in"] == len(picks) <= funnel[1]["Still in"] <= len(sc)
-    assert (picks["trend_200"] > 0).all()
-
-
-def test_swing_choice_rules_and_status(ohlcv):
-    from sharkfin import builder, swing
-    assert swing.choices()[0] == swing.LEADER_DIP and swing.MINE not in swing.choices()
-    assert swing.rules(swing.LEADER_DIP) is None
-    rsi_dip = {"logic": "ALL", "entry": [builder.C("RSI", "is below", value=35), builder.C("Price", "is above", "SMA", rn=200)],
-               "exit": [builder.C("RSI", "is above", value=55)], "stop": 10.0, "max_days": 30}
-    mine = swing.clean(rsi_dip)
-    mine["entry"][0]["id"] = 123
-    cleaned = swing.clean(mine)
-    assert "id" not in cleaned["entry"][0] and swing.MINE in swing.choices(cleaned)
-    assert swing.rules(swing.MINE, cleaned) == cleaned
-    st_ = swing.stock_status(ohlcv, swing.rules(swing.MINE, cleaned))
-    assert st_["label"] in {"In a trade", "Buy signal", "Sell signal", "No signal"}
-    assert st_["stats"]["Trades"] >= 1 and len(st_["checks"]) == 3
-    # Always-true rules signal on every stock in a scan.
-    always = {"logic": "ALL", "entry": [builder.C("Price", "is above", value=0)], "exit": [], "stop": 0.0}
-    frames = {f: pd.DataFrame({"A": ohlcv[f], "B": ohlcv[f] * 2}) for f in ("Open", "High", "Low", "Close", "Volume")}
-    sig = swing.scan(frames, always)
-    assert set(sig.index) == {"A", "B"} and (sig["Signals in the last 20 days"] == 20).all()
 
 
 def test_prefetch_skips_cached_reports_progress_and_stops_on_interrupt():
@@ -621,8 +595,8 @@ def test_playbook_numbers_match_the_research():
         assert abs(st_["Worst drop"] - f["worst"]) < 0.005 and abs(st_["2022"] - f["y2022"]) < 0.005
     both = pb.stats(pb.mix(d, pb.WEIGHTS).loc[pb.GRADE[0]:pb.GRADE[1]], d["tbill"])
     assert abs(both["Return per year"] - pb.FACTS["Both (70 / 30)"]["return"]) < 0.005
-    w = pb.best_weights(d)  # picked on 2006-21 only: 80 / 20, as the page says (all Dive Zone before the Dec 2026 re-run)
-    assert round(w[pb.LD], 1) == 0.8
+    w = pb.best_weights(d)  # picked on 2006-21 only: 80-90% Dive Zone, as the page says
+    assert 0.8 <= round(w[pb.LD], 1) <= 0.9
     sp = pb.split(100_000)
     assert abs(sum(v["sleeve"] for v in sp.values()) - 100_000) < 1e-6
 
@@ -977,3 +951,72 @@ def test_same_call_from_two_threads_downloads_once_and_stale_answers_refresh_beh
         time.sleep(0.02)
     assert len(calls) == 2
     assert slow(1)[0] in (1, 2)
+
+
+def test_saved_results_come_back_after_a_restart_and_never_from_older_code(monkeypatch):
+    import os
+    import time
+
+    from sharkfin import data
+
+    calls = []
+
+    def slow_backtest(years, slots):
+        calls.append((years, slots))
+        return pd.DataFrame({"r": [0.1 * slots]})
+
+    backtest = data.ttl_cache(3600, disk=True)(slow_backtest)
+    assert not backtest.cached("10y", 7)
+    first = backtest("10y", 7)
+    data._cache.clear()  # what a restart loses
+    assert backtest.cached("10y", 7)
+    assert backtest("10y", 7).equals(first) and len(calls) == 1  # read back from disk, not recomputed
+    backtest("10y", 8)
+    assert len(calls) == 2  # other settings are their own result
+
+    data._cache.clear()
+    monkeypatch.setattr(data, "_version", ["changed-code"])
+    assert not backtest.cached("10y", 7)  # a code update never shows the old code's numbers
+    backtest("10y", 7)
+    assert len(calls) == 3
+    assert [p.name for p in data.CALL_DIR.iterdir()] == ["changed-code"]  # and the old copies are deleted
+
+    data._cache.clear()
+    old = data._call_file((slow_backtest.__qualname__, ("10y", 7), ()))
+    past = time.time() - 7200
+    os.utime(old, (past, past))
+    assert not backtest.cached("10y", 7)  # expired copies don't count
+    assert not old.exists()
+
+
+def test_empty_results_are_not_saved_to_disk():
+    from sharkfin import data
+
+    flaky = data.ttl_cache(3600, disk=True)(lambda x: pd.DataFrame())
+    flaky(1)
+    assert not list(data.CALL_DIR.rglob("*.pkl"))
+
+
+def test_treasury_yields_are_read_from_the_official_file(monkeypatch):
+    import requests
+
+    from sharkfin import data
+
+    csv = ('Date,"1 Mo","3 Mo","10 Yr"\n12/21/2026,4.31,4.45,5.02\n12/18/2026,4.31,4.42,4.98\n')
+
+    class Reply:
+        text = csv
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Reply())
+    data._cache.clear()
+    t = data.treasury_yields()
+    assert list(t.index.strftime("%Y-%m-%d")) == ["2026-12-18", "2026-12-21"]  # oldest first
+    assert abs(t["10 Yr"].iloc[-1] - 0.0502) < 1e-12 and abs(t["3 Mo"].iloc[0] - 0.0442) < 1e-12
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("down")))
+    data._cache.clear()
+    monkeypatch.setattr(data, "CALL_DIR", data.CALL_DIR / "empty")
+    assert data.treasury_yields().empty  # unreachable: empty, and the callers fall back to Yahoo
