@@ -1,14 +1,13 @@
-"""Top Performers: multi-factor rankings, swing setups for the chosen swing strategy, core longs, a could-run screen,
-the Shark Score list and an honest check of whether the ranking works."""
+"""Top Performers: multi-factor rankings, core longs, the Shark Score list and an honest check of whether the
+ranking works."""
 
-import json
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import breakout_rider, builder, catalysts, data, factors, leader_dip, live, ratings, risk, swing, ui
+from sharkfin import catalysts, data, factors, leader_dip, ratings, risk, ui
 from sharkfin.explain import tip
 
 ui.header("Top Performers",
@@ -16,12 +15,13 @@ ui.header("Top Performers",
           "and growth, each compared within its own sector, and ranks them. Weights come from a 2000-2026 test.")
 
 c1, c2, c3 = st.columns([2, 2, 2], vertical_alignment="bottom")
-uni_name = c1.selectbox("Universe", ["S&P 500", "Nasdaq-100", "Dow 30", "S&P 500 + Nasdaq-100", "My watchlist + portfolio"])
-use_fund = c2.toggle("Include fundamentals and earnings", value=True,
+uni_name = c1.selectbox("Universe", ["S&P 500", "Nasdaq-100", "Dow 30", "S&P 500 + Nasdaq-100", "My watchlist + portfolio"],
+                        key="tp_uni", persist_state="session")
+use_fund = c2.toggle("Include fundamentals and earnings", value=True, key="tp_fund", persist_state="session",
                      help="Adds the Earnings, Value, Quality, Growth and Analysts themes, and is needed for Core longs. "
                           "Company data is kept for 12 hours and earnings history until each company reports again, so "
                           "only the first scan is slow.")
-top_n = c3.slider("Show top / bottom", 5, 25, 10)
+top_n = c3.slider("Show top / bottom", 5, 25, 10, key="tp_top", persist_state="session")
 
 with st.expander("What counts, and how much"):
     st.caption("Each theme is scored in standard deviations versus the stock's own sector, then combined with these weights. "
@@ -32,7 +32,7 @@ with st.expander("What counts, and how much"):
     for i, (theme, w) in enumerate(factors.DEFAULT_THEME_WEIGHTS.items()):
         if not use_fund and (theme in factors.FUNDAMENTAL_FACTORS or theme in factors.EARNINGS_FACTORS):
             continue
-        tw[theme] = cols[i % 4].slider(theme, 0.0, 0.5, w, 0.05, key=f"tw_{theme}", help=factors.THEME_HELP[theme])
+        tw[theme] = cols[i % 4].slider(theme, 0.0, 0.5, w, 0.05, key=f"tw_{theme}", persist_state="session", help=factors.THEME_HELP[theme])
 
 
 def get_universe(name):
@@ -41,7 +41,7 @@ def get_universe(name):
     return data.universe(name)
 
 
-@data.ttl_cache(1800)
+@data.ttl_cache(1800, disk=True)
 def scan_data(symbols: tuple, with_fund: bool) -> dict | None:
     """Everything a scan needs except the weights, so moving a weight slider only re-scores."""
     px = data.download_prices(symbols, period="2y")
@@ -105,7 +105,7 @@ def scan(symbols: tuple, with_fund: bool, weights: tuple):
     return scores.dropna(subset=["Composite"]).sort_values("Composite", ascending=False), d["px"], d["info"]
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
+@data.ttl_cache(6 * 3600, disk=True)
 def factor_backtest(symbols: tuple, weights: tuple, with_earnings: bool, point_in_time: bool):
     if point_in_time:  # everyone who was in the S&P 500 over the decade, traded only while a member
         symbols = tuple(dict.fromkeys(symbols + tuple(data.sp500_ever(pd.Timestamp.now() - pd.DateOffset(years=10)))))
@@ -115,14 +115,6 @@ def factor_backtest(symbols: tuple, weights: tuple, with_earnings: bool, point_i
     return factors.walk_forward(long, theme_weights=dict(weights), earnings=earn or None, members=members)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def sp500_gains() -> pd.Series:
-    """Every S&P 500 stock's 6-month gain: the yardstick for Dive Zone's strength rank."""
-    sp = live.sp500_close()
-    return leader_dip.six_month_gain(sp.ffill()).iloc[-1].dropna() if not sp.empty else pd.Series(dtype=float)
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
 def market_close() -> pd.Series:
     m = data.market_history("2y")
     return m["Close"] if not m.empty else pd.Series(dtype=float)
@@ -136,11 +128,6 @@ def sector_ratings(symbols: tuple, with_fund: bool) -> pd.DataFrame:
     return ratings.ratings(d["px"], d["sectors"], d["info"] if with_fund else None, d["ef"] if with_fund else None)
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
-def log_prices(symbols: tuple) -> dict:
-    return data.download_ohlcv(symbols, period="1y")  # a year, so the 200-day exit can be checked
-
-
 syms = get_universe(uni_name)
 if len(syms) < 5:
     st.info("Add at least 5 stocks to your watchlist or portfolio to scan them, or pick an index.")
@@ -151,6 +138,8 @@ if len(syms) < 5:
 want = (uni_name, tuple(syms), bool(use_fund))
 if st.button(f"Scan {len(syms)} stocks", type="primary", width="stretch"):
     st.session_state.scan_req = want
+elif "scan_req" not in st.session_state and scan_data.cached(want[1], want[2]):
+    st.session_state.scan_req = want  # this scan is already saved (an earlier visit): show it without a press
 req = st.session_state.get("scan_req")
 if req is None:
     st.stop()
@@ -183,8 +172,8 @@ if use_fund and n_fund < 0.8 * len(scores):
     st.warning(f"Yahoo only returned company data for {n_fund} of {len(scores)} stocks (it rate-limits bursts of requests), "
                "so fundamental themes are missing for the rest. Re-run the scan in a few minutes to fill them in.")
 
-# Only the open tab runs, so the slower ones (the replay, the swing scan) cost nothing until opened.
-tabs = st.tabs(["Rankings", "Swing setups", "Core longs", "Could run", "Shark Score list", "Does the ranking work?"],
+# Only the open tab runs, so the slow replay costs nothing until opened.
+tabs = st.tabs(["Rankings", "Core longs", "Shark Score list", "Does the ranking work?"],
                key="tp_view", on_change="rerun")
 
 
@@ -203,246 +192,6 @@ def card(row, sym, kind):
         f"3M {ui.fmt_pct(row.get('ret_3m'), 0, True)} · off high {ui.fmt_pct(row.get('high_52w', np.nan) - 1, 0, True)} · "
         f"12M {ui.fmt_pct(row.get('mom_12_1'), 0, True)}</div><div class='row'>{drivers}</div></div>",
         unsafe_allow_html=True)
-
-
-LOG = "leader_dip_log"
-
-
-def log_signals(today: pd.DataFrame, asof, market_ok: bool | None):
-    """Add today's signals to the saved log (one row per date and ticker)."""
-    log = ui.load_list(LOG)
-    seen = {(r.get("Date"), r.get("Symbol")) for r in log}
-    day = f"{pd.Timestamp(asof):%Y-%m-%d}"
-    new = [{"Date": day, "Symbol": sym_, "Close": round(float(r_["Price"]), 4), "Limit": round(float(r_["Limit"]), 4),
-            "RSI2": round(float(r_["RSI2"]), 1), "Strength": round(float(r_["Strength"]), 3), "Market on": market_ok,
-            **({"Target": round(float(r_["Target"]), 4)} if pd.notna(r_.get("Target")) else {})}
-           for sym_, r_ in today.iterrows() if (day, sym_) not in seen]
-    if new:
-        ui.save_list(LOG, log + new)
-
-
-def leader_dip_tab():
-    st.markdown(
-        "<div class='sf-note'><b>Dive Zone</b> buys a sharp two-day drop in one of the market's strongest "
-        "stocks and sells into the bounce. A stock signals when its <b>2-day RSI is below 10</b>, it is <b>above its "
-        "200-day average</b>, its <b>6-month gain beats 70% of the S&amp;P 500</b>, and it has at least one "
-        f"<b>quality point</b>. {ui.h(leader_dip.QUALITY_RULE)} {ui.h(leader_dip.CONFLUENCE_RULE)} "
-        f"{ui.h(leader_dip.ENTRY_RULE)} "
-        f"{ui.h(leader_dip.EXIT_RULE)} Strategy Playbook explains why it works.</div>", unsafe_allow_html=True)
-    sw = live.switches().get("leader_dip", {})
-    switch = sw.get("on")
-    ref = sp500_gains()
-    ohlc = universe_ohlcv(req_syms)
-    if "Close" in ohlc and not ohlc["Close"].empty:
-        now = live.dive_zone_latest(ohlc, ref if len(ref) else None)
-    else:
-        now = leader_dip.latest(px, ref if len(ref) else None)
-    asof = px.index[-1]
-    sig = now[now["Signal"]].sort_values("6-month gain", ascending=False)
-    if switch is False:
-        st.warning("Market switch is **off**: SPY closed below its 200-day average and VIX is under 25, so the system "
-                   "places no new trades. Signals below are for reference only.")
-    st.caption(f"Signals at the {asof:%b %d, %Y} close, strongest first. Dive Zone holds up to "
-               f"{leader_dip.SLOTS} trades at once, so with more signals than free slots, take them from the top. Idle "
-               "cash sits in SPY while SPY is above its 200-day.")
-    if sig.empty:
-        st.info("No stock in this list signalled at the last close. Dive Zone fires on only a few stocks a week, and "
-                "less often in calm, rising markets.")
-    else:
-        if switch is not False:
-            log_signals(sig, asof, switch)
-        show = sig.join(scores[["Name", "Sector"]], how="left")
-        cols = [c for c in ("Name", "Price", "Limit", "Target", "RSI2", "Quality points", "6-month gain", "Strength",
-                            "Sector") if c in show]
-        st.dataframe(show[cols], width="stretch", column_config={
-                         "Price": st.column_config.NumberColumn("Close", format="$%.2f"),
-                         "Limit": st.column_config.NumberColumn("Limit buy (next session)", format="$%.2f",
-                                                                help=tip("ld_limit")),
-                         "Target": st.column_config.NumberColumn("Profit target", format="$%.2f",
-                                                                 help="Signal close + 1.5 ATR. Once filled, place a "
-                                                                      "sell limit here."),
-                         "RSI2": st.column_config.NumberColumn("2-day RSI", format="%.1f", help=tip("ld_rsi2")),
-                         "Quality points": st.column_config.TextColumn(help=leader_dip.QUALITY_RULE),
-                         "6-month gain": st.column_config.NumberColumn(format="percent"),
-                         "Strength": st.column_config.ProgressColumn("Strength rank", min_value=0, max_value=1,
-                                                                     format="percent", help=tip("ld_strength"))})
-    if "Base signal" in now:
-        skipped = now[now["Base signal"] & ~now["Signal"]]
-        if len(skipped):
-            st.caption(f"Skipped for having no quality point (an ordinary wobble, not a real flush): "
-                       f"{', '.join(skipped.index[:12])}.")
-    if "Recent miss" in now and now["Recent miss"].any():
-        st.caption(f"Skipped for missing earnings estimates in the last {leader_dip.MISS_DAYS} trading days: "
-                   f"{', '.join(now.index[now['Recent miss'].astype(bool)][:12])}.")
-    near = now[now["Uptrend"] & now["Leader"] & ~now["Signal"] & (now["RSI2"] < 30)].sort_values("RSI2")
-    if len(near):
-        with st.expander(f"Dips forming ({len(near)}): leaders in an uptrend with a 2-day RSI under 30"):
-            st.dataframe(near.join(scores[["Name"]], how="left")[["Name", "Price", "RSI2", "6-month gain", "Strength"]],
-                         width="stretch", column_config={
-                             "Price": st.column_config.NumberColumn("Close", format="$%.2f"),
-                             "RSI2": st.column_config.NumberColumn("2-day RSI", format="%.1f"),
-                             "6-month gain": st.column_config.NumberColumn(format="percent"),
-                             "Strength": st.column_config.ProgressColumn("Strength rank", min_value=0, max_value=1,
-                                                                         format="percent")})
-    log = pd.DataFrame(ui.load_list(LOG))
-    with st.expander(f"Signal log ({len(log)} signals saved)", expanded=False):
-        st.caption("Every signal this page shows while the market switch is on is saved here, then checked against what "
-                   "happened next: did the limit fill, and how did the trade end under the exit rules? Over time this "
-                   "shows whether live results match the research (about 64% winners, +1.7% a trade, ~5-day holds).")
-        if log.empty:
-            st.caption("Nothing logged yet.")
-            return
-        with st.spinner("Checking logged signals against prices since…"):
-            fu = leader_dip.follow_up(log, log_prices(tuple(sorted(log["Symbol"].unique()))))
-        filled = fu[fu["Filled"] == True]  # noqa: E712 (column holds True/False/None)
-        closed = filled[filled["Status"] == "Closed"]
-        decided = fu["Filled"].notna().sum()
-        ui.metrics([
-            {"label": "Signals logged", "value": f"{len(fu)}"},
-            {"label": "Limit filled", "value": ui.fmt_pct(len(filled) / decided, 0) if decided else None,
-             "help": "Share of signals where the next day's low reached the limit price."},
-            {"label": "Closed trades", "value": f"{len(closed)}"},
-            {"label": "Winning trades", "value": ui.fmt_pct((closed["Return"] > 0).mean(), 0) if len(closed) else None,
-             "help": "Research: about 64%."},
-            {"label": "Avg trade", "value": ui.fmt_pct(closed["Return"].mean(), 1, True) if len(closed) else None,
-             "help": "Before costs. Research: about +1.7% after costs."},
-        ], key="ldlog")
-        st.dataframe(fu.iloc[::-1], hide_index=True, width="stretch", column_config={
-            "Date": st.column_config.TextColumn("Signal date"),
-            "Close": st.column_config.NumberColumn(format="$%.2f"),
-            "Limit": st.column_config.NumberColumn(format="$%.2f"),
-            "Target": st.column_config.NumberColumn(format="$%.2f"),
-            "Strength": st.column_config.NumberColumn(format="percent"),
-            "Fill price": st.column_config.NumberColumn(format="$%.2f"),
-            "Exit date": st.column_config.DateColumn(format="MMM D, YYYY"),
-            "Exit price": st.column_config.NumberColumn(format="$%.2f"),
-            "Return": st.column_config.NumberColumn(format="percent")})
-        st.download_button("Download the log (CSV)", fu.to_csv(index=False).encode(), "leader_dip_log.csv", "text/csv")
-        st.caption("The log is saved on the server next to your watchlist. A redeploy of the app can clear it, so "
-                   "download a copy now and then.")
-
-
-def breakout_tab():
-    st.markdown(
-        f"<div class='sf-note'><b>Tech Breakout Rider</b> trades S&amp;P 500 tech and communication stocks plus AMZN "
-        f"and TSLA, whatever list is picked above. {ui.h(breakout_rider.ENTRY_RULE)} {ui.h(breakout_rider.EXIT_RULE)} "
-        "Strategy Playbook explains why it works.</div>", unsafe_allow_html=True)
-    with st.spinner("Checking tech stocks for breakouts…"):
-        now = live.breakout_today()
-    if now.empty:
-        st.warning("Couldn't download the tech stocks right now. Try again shortly.")
-        return
-    if now.attrs.get("gate_on") is False:
-        st.warning("The tech switch is **off** (QQQ's 21-day EMA is under its 50-day), so the system places no new "
-                   "trades. Signals below are for reference only.")
-    sig = now[now["Signal"]].sort_values("1-month gain", ascending=False)
-    names = data.sp500_table().set_index("Symbol")
-    nm = names[["Name"]] if "Name" in names else pd.DataFrame(index=now.index)
-    cfg = {"Price": st.column_config.NumberColumn("Close", format="$%.2f"),
-           "Limit": st.column_config.NumberColumn("Limit buy (next session)", format="$%.2f"),
-           "20-day high": st.column_config.NumberColumn("Prior 20-day high", format="$%.2f"),
-           "ADX": st.column_config.NumberColumn(format="%.0f"),
-           "1-month gain": st.column_config.NumberColumn(format="percent"),
-           "vs 20-day high": st.column_config.NumberColumn(format="percent"),
-           "Strength": st.column_config.ProgressColumn("Strength vs tech", min_value=0, max_value=1, format="percent")}
-    st.caption(f"Signals at the last close, biggest 1-month gainers first. The system holds up to "
-               f"{breakout_rider.SLOTS} positions for about 2 months each.")
-    if sig.empty:
-        st.info("No tech stock broke out under every rule at the last close.")
-    else:
-        show = sig.join(nm, how="left")
-        st.dataframe(show[[c for c in ("Name", "Price", "Limit", "20-day high", "ADX", "1-month gain", "Strength")
-                           if c in show]], width="stretch", column_config=cfg)
-    near = now[~now["Signal"] & (now["Strength"] >= breakout_rider.STRENGTH_MIN) & (now["vs 20-day high"] > -0.03)
-               & now["Trend intact"]].sort_values("vs 20-day high", ascending=False)
-    if len(near):
-        with st.expander(f"Near a breakout ({len(near)}): tech leaders within 3% of their 20-day high"):
-            show = near.join(nm, how="left")
-            st.dataframe(show[[c for c in ("Name", "Price", "20-day high", "vs 20-day high", "ADX", "Strength")
-                               if c in show]], width="stretch", column_config=cfg)
-
-
-def universe_ohlcv(symbols: tuple) -> dict:
-    """The scanned stocks' bars: the same saved panel the scan's closes come from."""
-    return {f: x[[c for c in px.columns if c in x]] for f, x in data.download_ohlcv(symbols, period="2y").items()}
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def rule_signals(symbols: tuple, rules_json: str) -> pd.DataFrame:
-    return swing.scan(universe_ohlcv(symbols), json.loads(rules_json), market_close())
-
-
-def swing_tab():
-    c1, c2 = st.columns([2, 5], vertical_alignment="bottom")
-    with c1:
-        name = ui.swing_picker("tp")
-    c2.caption(swing.about(name))
-    if name == swing.LEADER_DIP:
-        leader_dip_tab()
-        return
-    if name == swing.BREAKOUT:
-        breakout_tab()
-        return
-    rules_ = swing.rules(name, ui.my_swing_rules())
-    if not rules_ or not rules_.get("entry"):
-        st.info("This strategy has no buy rules yet. Build one in Strategy Lab → Build and test.")
-        return
-    buy_txt, sell_txt = builder.describe_strategy(rules_)
-    st.markdown(f"<div class='sf-note'><b>Buys</b> at the next open when {ui.h(buy_txt)}. <b>Sells</b> when "
-                f"{ui.h(sell_txt)}. {ui.h(swing.NOTE_UNTESTED.split(' The backtest')[0])} Strategy Lab can backtest it "
-                "on any stock.</div>", unsafe_allow_html=True)
-    with st.spinner("Checking every stock against the rules…"):
-        sig = rule_signals(req_syms, json.dumps(rules_, sort_keys=True, default=str))
-    st.caption(f"Stocks whose buy rules all held at the {px.index[-1]:%b %d, %Y} close.")
-    if sig.empty:
-        st.info("No stock in this list meets the buy rules at the last close.")
-        return
-    show = sig.join(scores[["Name", "Sector"]], how="left")
-    st.dataframe(show[["Name", "Sector", "Price", "1-day change", "1-month change", "Signals in the last 20 days"]],
-                 width="stretch", column_config={
-                     "Price": st.column_config.NumberColumn("Close", format="$%.2f"),
-                     "1-day change": st.column_config.NumberColumn(format="percent"),
-                     "1-month change": st.column_config.NumberColumn(format="percent"),
-                     "Signals in the last 20 days": st.column_config.NumberColumn(
-                         help="Days in the last 20 when the buy rules held. Rules like 'is above' stay true for a "
-                              "while; 1 means the signal is new.")})
-
-
-def could_run_tab():
-    st.markdown(f"<div class='sf-note'>{catalysts.COULD_RUN_INTRO}</div>", unsafe_allow_html=True)
-    if not use_fund:
-        st.info("Turn on **Include fundamentals and earnings** above: the last rule needs each company's earnings.")
-        return
-    picks, funnel = catalysts.could_run(scores, px)
-    with st.expander("The rules, and how many stocks pass each one", expanded=picks.empty):
-        fdf = pd.DataFrame(funnel)
-        st.dataframe(fdf, hide_index=True, width="stretch", column_config={
-            "Still in": st.column_config.ProgressColumn(min_value=0, max_value=int(fdf["Still in"].max() or 1), format="%d"),
-            "Why": st.column_config.TextColumn(width="large")})
-    if picks.empty:
-        st.info("No stock passes all four rules right now.")
-    else:
-        cols = [c for c in ("Name", "Sector", "Price", "6-month gain", "volatility", "trend_200", "eps_surprise",
-                            "eps_yoy", "Percentile") if c in picks]
-        st.dataframe(picks[cols], width="stretch", column_config={
-            "Price": st.column_config.NumberColumn(format="$%.2f"),
-            "6-month gain": st.column_config.NumberColumn(format="percent"),
-            "volatility": st.column_config.NumberColumn("Volatility", format="percent"),
-            "trend_200": st.column_config.NumberColumn("vs 200-day", format="percent"),
-            "eps_surprise": st.column_config.NumberColumn("Last EPS surprise", format="%+.1f%%"),
-            "eps_yoy": st.column_config.NumberColumn("EPS vs a year ago", format="percent",
-                                                     help="Over +25% raised the odds of a big winner after 2013, but "
-                                                          "lowered them in 2002-12."),
-            "Percentile": st.column_config.ProgressColumn("Overall rank", min_value=0, max_value=100, format="%.0f")})
-    st.markdown("**How past lists did over the next 12 months**")
-    odds = catalysts.COULD_RUN_ODDS
-    st.dataframe(odds, hide_index=True, width="stretch", column_config={
-        "Top-5% winner": st.column_config.NumberColumn(format="percent", help="Ended up among the year's top 5% of members."),
-        "Top-5% loser": st.column_config.NumberColumn(format="percent", help="Ended up among the year's worst 5%."),
-        "Doubled": st.column_config.NumberColumn(format="percent", help="Gained 100% or more."),
-        "vs average stock": st.column_config.NumberColumn("Avg return vs average stock", format="percent")})
-    st.caption("Same point-in-time S&P 500 test as the last tab. Stocks that later left the index are partly missing "
-               "before 2013, which flatters every row a little.")
 
 
 def ratings_tab():
@@ -515,10 +264,6 @@ with tabs[0]:
 
 with tabs[1]:
     if tabs[1].open is not False:
-        swing_tab()
-
-with tabs[2]:
-    if tabs[2].open is not False:
         st.markdown(f"<div class='sf-note'>{catalysts.CORE_LONG_INTRO}</div>", unsafe_allow_html=True)
         if not use_fund:
             st.info("Turn on **Include fundamentals and analyst data** above to build the core-long list.")
@@ -551,12 +296,8 @@ with tabs[2]:
                 st.caption("For a passive core, hold 15-30 of these across different sectors and re-check quarterly rather "
                            "than concentrating. Check each one on Research & Valuation → Trade setup (long-term checklist).")
 
-with tabs[3]:
-    if tabs[3].open is not False:
-        could_run_tab()
-
-with tabs[4]:
-    if tabs[4].open is not False:
+with tabs[2]:
+    if tabs[2].open is not False:
         ratings_tab()
 
 RESEARCH_TAKEAWAYS = [
@@ -577,8 +318,8 @@ RESEARCH_TAKEAWAYS = [
     "high, and Reversal looks at the last month as well as the last week.",
 ]
 
-with tabs[5]:
-    if tabs[5].open is not False:
+with tabs[3]:
+    if tabs[3].open is not False:
         st.markdown("<div class='sf-note'>A ranking is only useful if the stocks at the top go on to do better. This tab "
                     "has two checks: a <b>24-year test</b> on the stocks that were actually in the S&amp;P 500 at each "
                     "date, and a <b>replay of the last ~4 years</b> on this list with your weights.</div>",

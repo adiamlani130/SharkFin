@@ -36,8 +36,66 @@ _lock = threading.Lock()
 
 FAIL_TTL = 45  # seconds an empty answer (a failed or throttled download) is remembered
 
+# Results of slow calls marked ``disk=True`` (a scan, a backtest) are also saved here, so a restart or a new visitor
+# gets them back at once. Each code version has its own folder: an update never shows results the old code made.
+CALL_DIR = Path(".sharkfin") / "cache" / "calls"
+_version: list = []
 
-def ttl_cache(seconds, stale: float = 0):
+
+def code_version() -> str:
+    """A fingerprint of SharkFin's own code (the package and its pages)."""
+    if not _version:
+        import hashlib
+
+        root, h = Path(__file__).resolve().parents[1], hashlib.sha1()
+        for f in sorted([*root.glob("sharkfin/*.py"), *root.glob("app_pages/*.py")]):
+            h.update(f.read_bytes())
+        _version.append(h.hexdigest()[:12])
+    return _version[0]
+
+
+def _call_file(key) -> Path:
+    import hashlib
+
+    name = "".join(ch if ch.isalnum() else "_" for ch in key[0])
+    return CALL_DIR / code_version() / f"{name}-{hashlib.sha1(repr(key).encode()).hexdigest()[:20]}.pkl"
+
+
+def _call_load(key, max_age: float):
+    """The saved ``(saved_at, value, False)`` for ``key`` if it is younger than ``max_age``, else None."""
+    path = _call_file(key)
+    try:
+        age = time.time() - path.stat().st_mtime
+        if age >= max_age:
+            path.unlink(missing_ok=True)
+            return None
+        with open(path, "rb") as f:
+            saved_at, val = pickle.load(f)
+        return saved_at, val, False
+    except Exception:
+        return None
+
+
+def _call_save(key, saved_at: float, val) -> None:
+    import os
+    import shutil
+
+    path = _call_file(key)
+    try:
+        if not path.parent.exists():  # first save for this code version: drop the folders of older versions
+            for old in CALL_DIR.glob("*"):
+                if old.is_dir() and old.name != path.parent.name:
+                    shutil.rmtree(old, ignore_errors=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump((saved_at, val), f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, path)
+    except Exception as e:  # pragma: no cover - read-only disk, or a result that can't be pickled
+        log.warning("couldn't save %s: %s", key[0], e)
+
+
+def ttl_cache(seconds, stale: float = 0, disk: bool = False):
     """Cache a function's non-empty results for ``seconds``, or for ``seconds()`` when it's a callable (read on
     every lookup, so the lifetime can depend on the time of day).
 
@@ -46,7 +104,9 @@ def ttl_cache(seconds, stale: float = 0):
       the new one, so a page doesn't stop to wait for a refresh.
     * Empty results (what a failed download returns) are remembered for ``FAIL_TTL`` seconds only: while Yahoo is down
       or throttling, every click used to wait on the same timeouts again. When a refresh fails and an older answer
-      exists, the older answer is kept until the next retry."""
+      exists, the older answer is kept until the next retry.
+    * ``disk=True`` also saves good answers under ``CALL_DIR`` and reads them back after a restart. Only for calls
+      whose arguments are plain values (their ``repr`` names the file)."""
     ttl = seconds if callable(seconds) else lambda: seconds
 
     def fresh(hit, now) -> bool:
@@ -55,6 +115,16 @@ def ttl_cache(seconds, stale: float = 0):
     def deco(fn):
         def key_of(args, kwargs):
             return fn.__qualname__, args, tuple(sorted(kwargs.items()))
+
+        def from_disk(key, hit):
+            """The memory entry, or a saved answer young enough to use (copied into memory)."""
+            if hit or not disk:
+                return hit
+            saved = _call_load(key, ttl() + stale)
+            if saved:
+                with _lock:
+                    hit = _cache.setdefault(key, saved)
+            return hit
 
         def load(key, args, kwargs):
             with _lock:
@@ -73,6 +143,8 @@ def ttl_cache(seconds, stale: float = 0):
                         val = hit[1]  # the download failed: keep showing the last good answer, and retry soon
                     with _lock:
                         _cache[key] = (now, val, failed)
+                    if disk and not failed:
+                        _call_save(key, now, val)
                     return _copy(val)
             finally:
                 with _lock:
@@ -85,6 +157,7 @@ def ttl_cache(seconds, stale: float = 0):
             key, now = key_of(args, kwargs), time.time()
             with _lock:
                 hit, busy = _cache.get(key), key in _inflight
+            hit = from_disk(key, hit)
             if fresh(hit, now):
                 return _copy(hit[1])
             if stale and hit and not hit[2] and now - hit[0] < ttl() + stale:
@@ -95,9 +168,10 @@ def ttl_cache(seconds, stale: float = 0):
 
         def cached(*args, **kwargs) -> bool:
             """Whether a call with these arguments would be answered from the cache."""
+            key = key_of(args, kwargs)
             with _lock:
-                hit = _cache.get(key_of(args, kwargs))
-            return fresh(hit, time.time())
+                hit = _cache.get(key)
+            return fresh(from_disk(key, hit), time.time())
 
         wrapper.cache_clear = lambda: _cache.clear()
         wrapper.cached = cached
@@ -547,7 +621,7 @@ def earnings_histories(symbols: tuple, workers: int = 6) -> dict:
     return {s: f for s, f in zip(symbols, frames) if isinstance(f, pd.DataFrame) and not f.empty}
 
 
-@ttl_cache(12 * 3600, stale=12 * 3600)
+@ttl_cache(12 * 3600, stale=12 * 3600, disk=True)
 def infos(symbols: tuple, workers: int = 10) -> pd.DataFrame:
     """``info`` for many symbols in parallel (used for peers and the scanner)."""
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -560,9 +634,42 @@ def infos(symbols: tuple, workers: int = 10) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+TREASURY_CSV = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+                "all/all?type=daily_treasury_yield_curve&field_tdr_date_value=all&page&_format=csv")
+
+
+@ttl_cache(6 * 3600, disk=True)
+def treasury_yields() -> pd.DataFrame:
+    """The US Treasury's own daily yield curve since 1990 (decimals; columns such as "3 Mo" and "10 Yr"), straight
+    from treasury.gov in one small file. Empty frame if it can't be reached."""
+    import io
+
+    import requests
+
+    try:
+        r = requests.get(TREASURY_CSV, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        df = pd.read_csv(io.StringIO(r.text))
+        df.index = pd.to_datetime(df.pop("Date"), format="%m/%d/%Y")
+        df = df.sort_index().apply(pd.to_numeric, errors="coerce") / 100
+        return df[df.index.notna()]
+    except Exception as e:
+        log.warning("treasury.gov yields failed: %s", e)
+        return pd.DataFrame()
+
+
+def _treasury(col: str) -> pd.Series:
+    t = treasury_yields()
+    return t[col].dropna() if col in t else pd.Series(dtype=float)
+
+
 @ttl_cache(3600)
 def risk_free_rate() -> float:
-    """10-year US Treasury yield (decimal), used as the DCF/CAPM risk-free rate."""
+    """10-year US Treasury yield (decimal), used as the DCF/CAPM risk-free rate: the Treasury's own figure, or
+    Yahoo's ^TNX when treasury.gov is down."""
+    ten = _treasury("10 Yr")
+    if len(ten) and 0 < ten.iloc[-1] < 0.2 and (pd.Timestamp.now() - ten.index[-1]).days < 7:
+        return float(ten.iloc[-1])
     try:
         h = history("^TNX", period="5d")
         v = float(h["Close"].iloc[-1]) / 100
@@ -575,10 +682,13 @@ def risk_free_rate() -> float:
 
 @ttl_cache(6 * 3600)
 def tbill_yields(period: str = "10y") -> pd.Series:
-    """3-month Treasury bill yield (decimal) by day: what idle cash earns in a backtest."""
+    """3-month Treasury bill yield (decimal) by day: what idle cash earns in a backtest. Yahoo's ^IRX, the series the
+    research used; the Treasury's own 3-month yield (nearly the same) when Yahoo has nothing."""
     h = history("^IRX", period)
     if h.empty:
-        return pd.Series(dtype=float)
+        y = _treasury("3 Mo")
+        start = pd.Timestamp.now() - pd.Timedelta(days=_PERIOD_DAYS.get(period, 3650))
+        return y[(y.index >= start) & (y >= 0) & (y < 0.2)] if period != "max" else y[(y >= 0) & (y < 0.2)]
     y = h["Close"] / 100
     y.index = y.index.normalize()
     y = y[~y.index.duplicated(keep="last")]

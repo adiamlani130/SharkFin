@@ -72,7 +72,7 @@ def _scanned(view=None):
 
 def test_scanner_every_tab_renders():
     at = _scanned()
-    for view in ("Rankings", "Swing setups", "Core longs", "Could run", "Shark Score list", "Does the ranking work?"):
+    for view in ("Rankings", "Core longs", "Shark Score list", "Does the ranking work?"):
         at.session_state["tp_view"] = view
         at.run()
         _ok(at)
@@ -108,13 +108,10 @@ def test_scanner_stops_a_scan_whose_settings_changed_midway():
     assert not len(at.dataframe)
 
 
-def test_scanner_leader_dip_and_core_tabs():
+def test_scanner_core_tab():
     at = _scanned("Core longs")
     _ok(at)
     assert any("Core score" in str(df.value.columns.tolist()) for df in at.dataframe)
-    at.session_state["tp_view"] = "Swing setups"
-    at.run()
-    assert any("Signal log" in e.label for e in at.expander)
 
 
 def test_news_catalysts_view_and_10k_compare():
@@ -134,7 +131,7 @@ def test_strategy_lab_builder_and_leader_dip():
     assert {"Return per year", "Worst drop", "Winning trades"}.issubset(labels)
     at.selectbox(key="lab_tpl").set_value("Golden cross").run()
     _ok(at)
-    assert any("SMA(50) is above SMA(200)" in md.value for md in at.markdown)
+    assert any("the 50-day average price (SMA) is above the 200-day average price (SMA)" in md.value for md in at.markdown)
     next(b for b in at.button if b.label == "Add a buy rule").click().run()
     _ok(at)
     removes = [b for b in at.button if b.key and b.key.endswith("_x")]
@@ -157,22 +154,6 @@ def test_research_target_and_entry_tab():
     assert not any(t.label == "Trade setup" for t in at.tabs)
 
 
-def test_scanner_shows_signals_and_logs_them(monkeypatch, tmp_path):
-    from sharkfin import leader_dip
-    real = leader_dip.latest
-
-    def forced(close, ref=None, **kw):
-        out = real(close, ref, **kw)
-        out.loc[out.index[:2], "Signal"] = True  # make sure the table and the log have rows
-        return out
-    monkeypatch.setattr(leader_dip, "latest", forced)
-    at = _scanned("Swing setups")
-    _ok(at)
-    assert any("Limit" in str(df.value.columns.tolist()) for df in at.dataframe)
-    log = tmp_path / ".sharkfin" / "leader_dip_log.json"
-    assert log.exists() or not leader_dip.market_on(fakes.history("SPY")["Close"]).iloc[-1]
-
-
 def test_news_flags_big_beats():
     at = _page("news")
     at.segmented_control[0].set_value("Stock catalysts").run()
@@ -180,13 +161,9 @@ def test_news_flags_big_beats():
     assert any("Big-beat flag" in md.value or "Big earnings beat" in md.value for md in at.markdown)
 
 
-def test_scanner_could_run_and_ranking_check():
+def test_scanner_ranking_check():
     at = _scanned()
     assert any("Earnings" in str(df.value.columns.tolist()) for df in at.dataframe)
-    at.session_state["tp_view"] = "Could run"
-    at.run()
-    _ok(at)
-    assert any("Top-5% winner" in str(df.value.columns.tolist()) for df in at.dataframe)
     at.session_state["tp_view"] = "Does the ranking work?"
     at.run()
     _ok(at)
@@ -194,33 +171,11 @@ def test_scanner_could_run_and_ranking_check():
     assert any(m.label == "Months ahead" for m in at.metric)
 
 
-def test_swing_choice_is_remembered(tmp_path):
-    at = _scanned("Swing setups")
-    at.session_state["tp_view"] = "Swing setups"  # AppTest doesn't send the open tab back with other widgets
-    at.selectbox(key="swing_pick_tp").set_value("Tech Breakout Rider").run()
-    _ok(at)
-    assert (tmp_path / ".sharkfin" / "swing_choice.json").exists()
-    at.selectbox(key="swing_pick_tp").set_value("Dive Zone").run()
-    _ok(at)
-
-
-def test_strategy_lab_saves_my_swing_strategy(tmp_path):
-    at = _page("strategy_lab")
-    next(b for b in at.button if b.label == "Use as my swing strategy").click().run()
-    _ok(at)
-    assert (tmp_path / ".sharkfin" / "my_swing_strategy.json").exists()
-    tp = _scanned("Swing setups")
-    tp.session_state["tp_view"] = "Swing setups"
-    tp.run()
-    _ok(tp)
-    assert tp.selectbox(key="swing_pick_tp").value == "My Strategy Lab strategy"
-
-
 def test_playbook_every_view_and_scan():
     at = _page("playbook")
     _ok(at)
     labels = set()
-    for view in ("Dive Zone", "Tech Breakout Rider", "Using both", "What we tested"):
+    for view in ("Dive Zone", "Tech Breakout Rider", "Using both"):
         at.session_state["pb_view"] = view
         at.run()
         _ok(at)
@@ -228,8 +183,6 @@ def test_playbook_every_view_and_scan():
         for b in [b for b in at.button if b.key in ("pb_ld_scan", "pb_br_scan", "pb_ld_run", "pb_br_run")]:
             b.click().run()
             _ok(at)
-        if view == "What we tested":
-            assert any("VIX and GEX filters" in md.value for md in at.markdown)
     assert {"Return per year", "Sharpe ratio", "Worst drop"}.issubset(labels)
     assert not any("TQQQ" in str(getattr(b, "label", "")) for b in at.button)
 
@@ -248,3 +201,33 @@ def test_forecast_drivers_change_with_the_timeframe():
     assert "Earnings report" in seen["1 week"] or "News tone" in seen["1 week"]
     assert "Valuation" in seen["1 year"] or "Business quality" in seen["1 year"] or "Growth" in seen["1 year"]
     assert seen["1 week"] != seen["1 year"]
+
+
+def test_run_results_stay_until_a_setting_changes():
+    """A pressed Run keeps its result through other clicks; a result already saved shows without a press."""
+    from streamlit.testing.v1 import AppTest
+
+    def page():
+        import streamlit as st
+
+        from sharkfin import data, ui
+
+        @data.ttl_cache(3600, disk=True)
+        def run(n: int) -> str:
+            return f"result {n}"
+
+        n = st.number_input("n", 1, 9, 1, key="n")
+        st.checkbox("unrelated", key="other")
+        if ui.result_button("Run", "go", run, int(n)):
+            st.write(run(int(n)))
+
+    at = AppTest.from_function(page).run()
+    assert not at.markdown and at.button(key="go")
+    at.button(key="go").click().run()
+    assert at.markdown[0].value == "result 1"
+    at.checkbox(key="other").check().run()  # another click on the page used to wipe the result
+    assert at.markdown[0].value == "result 1"
+    at.number_input(key="n").set_value(2).run()
+    assert not at.markdown and at.button(key="go")  # new settings: ask again
+    at.number_input(key="n").set_value(1).run()
+    assert at.markdown[0].value == "result 1"  # back to saved settings: shown at once

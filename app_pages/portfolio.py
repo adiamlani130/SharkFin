@@ -184,7 +184,7 @@ with tabs[1]:
     if len(held) < 1 or "SPY" not in rets:
         st.info("Not enough price history to compute risk analytics.")
     else:
-        window = st.segmented_control("Lookback", ["1Y", "3Y"], default="1Y", key="risk_lb")
+        window = st.segmented_control("Lookback", ["1Y", "3Y"], default="1Y", key="risk_lb", persist_state="session")
         n = 252 if window == "1Y" else 756
         R = rets[held].iloc[-n:].fillna(0)
         w = pos["weight"].reindex(held).fillna(0)
@@ -243,7 +243,7 @@ with tabs[2]:
     if len(held) < 2:
         st.info("Add at least two holdings with a year of history to run the optimiser.")
     else:
-        cap = st.slider("Max weight per holding", 0.1, 1.0, 0.35, 0.05)
+        cap = st.slider("Max weight per holding", 0.1, 1.0, 0.35, 0.05, key="pf_cap", persist_state="session")
         R = rets[held].iloc[-756:].dropna()
         cur = pos["value"].reindex(held)
         w_tbl, stats, mu, cov = portfolio.compare_allocations(R, cur, rf=data.risk_free_rate(), max_weight=cap)
@@ -265,7 +265,8 @@ with tabs[2]:
             fig.update_layout(title="Risk / return (ex-ante)", xaxis_title="Volatility %", yaxis_title="Expected return %",
                               showlegend=False)
             ui.plotly(fig, 420)
-        method = st.selectbox("Rebalance to", [c for c in w_tbl.columns if c != "Current"], index=1)
+        method = st.selectbox("Rebalance to", [c for c in w_tbl.columns if c != "Current"], index=1, key="pf_method",
+                              persist_state="session")
         trades = pd.DataFrame({"Target weight": w_tbl[method], "Current weight": w_tbl.get("Current")})
         trades["Target $"] = trades["Target weight"] * cur.sum()
         trades["Trade $"] = trades["Target $"] - cur

@@ -2,7 +2,6 @@
 
 import itertools
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from sharkfin import builder, data, leader_dip, live, swing, ui
+from sharkfin import builder, data, leader_dip, live, ui
 from sharkfin.explain import tip
 
 ui.header("Strategy Lab",
@@ -20,8 +19,10 @@ ui.header("Strategy Lab",
 c1, c2, c3 = st.columns([3, 2, 2], vertical_alignment="bottom")
 with c1:
     sym = ui.symbol_picker("lab")
-period = c2.segmented_control("History", ["5y", "10y", "max"], default="10y", help=tip("history")) or "10y"
-cost = c3.number_input("Trading cost per trade (bps)", 0.0, 100.0, 5.0, 1.0, help=tip("cost"))
+period = c2.segmented_control("History", ["5y", "10y", "max"], default="10y", help=tip("history"), key="lab_period",
+                              persist_state="session") or "10y"
+cost = c3.number_input("Trading cost per trade (bps)", 0.0, 100.0, 5.0, 1.0, help=tip("cost"), key="lab_cost",
+                       persist_state="session")
 if not sym:
     st.stop()
 
@@ -37,7 +38,7 @@ START = 10_000
 IND_KEYS = list(builder.INDICATORS)
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
+@data.ttl_cache(6 * 3600, disk=True)
 def lab_walk_forward(ticker: str, period_: str, rules_json: str, cost_bps: float, rf_: float) -> dict:
     """Walk-forward test of one rule set on one ticker (cached by its rules)."""
     h_ = data.history(ticker, period_)
@@ -45,6 +46,22 @@ def lab_walk_forward(ticker: str, period_: str, rules_json: str, cost_bps: float
         raise ValueError(f"Not enough price history for {ticker}.")
     m_ = data.market_history(period_)
     return builder.walk_forward(h_, json.loads(rules_json), cost_bps, rf_, m_["Close"] if not m_.empty else None)
+
+
+@data.ttl_cache(6 * 3600, disk=True)
+def multi_run(tickers: tuple, period_: str, rules_json: str, cost_bps: float, rf_: float) -> pd.DataFrame:
+    """The same rules walked forward on each ticker: one row of results per ticker that has enough history."""
+    out = []
+    for t in tickers:
+        try:
+            r_ = lab_walk_forward(t, period_, rules_json, cost_bps, rf_)["stats"]
+        except (ValueError, KeyError):
+            continue
+        out.append({"Ticker": t, "Strategy / yr": r_["Return per year"], "Buy & hold / yr": r_["Buy & hold per year"],
+                    "Worst drop": r_["Worst drop"], "B&H worst drop": r_["Buy & hold worst drop"],
+                    "Trades": r_["Trades"], "Winning trades": r_["Win rate"],
+                    "Beat B&H": "Yes" if r_["Return per year"] > r_["Buy & hold per year"] else "No"})
+    return pd.DataFrame(out)
 
 
 def rules_key(s_: dict) -> str:
@@ -87,13 +104,20 @@ def _value_step(key: str) -> float:
     return {"osc": 1.0, "pct": 1.0, "ratio": 0.1, "macd": 0.1, "price": 1.0}.get(builder.INDICATORS[key].kind, 1.0)
 
 
+WIDTHS = [2.4, 1.0, 1.7, 2.4, 1.1, 0.45]
+
+
 def condition_rows(kind: str):
     s = st.session_state.lab_strategy
     ver = st.session_state.lab_ver
+    if s[kind]:  # one row of column names, so every number says what it is
+        for col, name in zip(st.columns(WIDTHS, gap="small"), ["Indicator", "Length (days)", "Condition",
+                                                              "Compared with / days back", "Value", ""]):
+            col.caption(name)
     for c in s[kind]:
         k = f"{kind}{ver}_{c['id']}"
-        row = st.container(key=f"sfrule-{k}").columns([2.4, 1.0, 1.7, 2.4, 1.1, 0.45], vertical_alignment="bottom",
-                                                     gap="small")
+        box = st.container(key=f"sfrule-{k}")
+        row = box.columns(WIDTHS, vertical_alignment="bottom", gap="small")
         c["ind"] = row[0].selectbox("Indicator", IND_KEYS, index=IND_KEYS.index(c["ind"]), key=f"{k}_i",
                                     label_visibility="collapsed", help=builder.INDICATORS[c["ind"]].help)
         dn = builder.INDICATORS[c["ind"]].default_n
@@ -123,12 +147,19 @@ def condition_rows(kind: str):
                 c["rn"] = None
         row[5].button("", icon=":material/close:", key=f"{k}_x", on_click=_remove, args=(kind, c["id"]),
                       help="Remove this rule", type="tertiary")
+        box.caption("→ " + builder.describe(c)[0].upper() + builder.describe(c)[1:] + ".")
 
 
 # ---------------------------------------------------------------------------
-tabs = st.tabs(["Build and test", "Compare strategies", "Dive Zone (S&P 500)", "Catalyst Lab"])
+tabs = st.tabs(["Build and test", "Compare strategies", "Dive Zone (S&P 500)"])
 
 def build_tab():
+    st.markdown(f"<div class='sf-note'><b>How the test works.</b> It uses one bar per trading day: the rules are checked "
+                f"at each day's close, and a buy or sell happens at the next day's open. <b>History</b> (top of the "
+                f"page) is how far back it goes, {period} here. Every length is in trading days (about 21 a month, 252 a "
+                "year). The numbers you set are a starting point: each year the test tries them at 80%, 100% and 120%, "
+                "keeps whichever worked best over the previous three years, and trades the next year with it, so the "
+                "result is never fitted to the years it reports.</div>", unsafe_allow_html=True)
     names = list(builder.TEMPLATES)
     t1, t2 = st.columns([2, 5], vertical_alignment="bottom")
     pick = t1.selectbox("Start from", names, index=None, placeholder="Load a ready-made strategy…", key="lab_tpl",
@@ -177,18 +208,6 @@ def build_tab():
     tr, open_trade = split_open_trade(res, hist.index[-1])
     stt["Trades"] = int(len(tr))
     buy_txt, sell_txt = builder.describe_strategy(s)
-    u1, u2 = st.columns([2, 5], vertical_alignment="center")
-    if u1.button("Use as my swing strategy", icon=":material/bookmark_add:",
-                 help="Top Performers → Swing setups will use these rules instead of Dive Zone. Switch back any "
-                      "time from the Swing strategy box there."):
-        if ui.save_my_swing_rules(swing.clean(s)):
-            ui.set_swing_choice(swing.MINE)
-            st.toast("Saved. Top Performers now uses these rules for swing trades.")
-        else:
-            st.toast("Couldn't save the rules on the server.")
-    current = ui.swing_choice()
-    u2.caption(f"Swing strategy used across the app: **{current}**.")
-
     end_val, bh_val = START * (1 + stt["Total return"]), START * (1 + stt["Buy & hold return"])
     beat = stt["Return per year"] > stt["Buy & hold per year"]
     smoother = stt["Sharpe"] > stt["Buy & hold Sharpe"]
@@ -230,6 +249,25 @@ def build_tab():
          "delta": f"buy & hold {ui.fmt_num(stt['Buy & hold Sharpe'])}", "delta_color": "off", "delta_arrow": "off",
          "help": tip("Sharpe")},
     ], key="labm", cols=6)
+    if stt["Trades"]:
+        exp, bh, mine = stt["Time in market"], stt["Buy & hold per year"], stt["Return per year"]
+        same_time = (1 + bh) ** exp * (1 + rf) ** (1 - exp) - 1  # holding the stock that share of the time, at random
+        edge = mine - same_time
+        if edge > 0.01:
+            why = ("That extra is what the rules' timing earned. Before trusting it, run the same rules on other stocks "
+                   "(below): timing that only works on one stock is usually luck.")
+        elif edge < -0.01:
+            why = "So the timing cost money: the gains came from the stock rising, and the rules got in its way."
+        else:
+            why = ("So nearly all of the gain came from the stock rising, not from the rules' timing. Average-crossing "
+                   "rules mostly make money by staying in a stock that rises over time and stepping aside in long "
+                   "declines, which cuts the worst drops more than it adds return.")
+        st.markdown(
+            f"<div class='sf-card'><div class='t'>Why did it make money?</div><div class='row'>{sym} itself rose "
+            f"{ui.fmt_pct(bh, 1)} a year over these years, and the rules held it {exp:.0%} of the time. Holding it for "
+            f"that share of the time at random (cash earning interest otherwise) would have made about "
+            f"{ui.fmt_pct(same_time, 1)} a year. The rules made {ui.fmt_pct(mine, 1)}, so their timing added "
+            f"<b>{edge * 100:+.1f} points a year</b>. {why}</div></div>", unsafe_allow_html=True)
     tuned_txt = (f"Tuned each year from 80-120% of your numbers: {', '.join(res['knobs'])}." if res["knobs"]
                  else "No numbers to tune, so your rules ran as set in every test year.")
     ui.walk_forward_table(res, "lab_wf", tuned_txt)
@@ -316,19 +354,13 @@ def build_tab():
 
     with st.expander("Does it work on other stocks?"):
         st.caption("A rule that only works on one stock is probably luck. Run the same rules on a few others.")
-        others = st.text_input("Tickers (comma separated)", "SPY, QQQ, MSFT, NVDA, JPM, XOM, KO", key="lab_multi")
-        if st.button("Run on these tickers"):
-            out = []
+        others = st.text_input("Tickers (comma separated)", "SPY, QQQ, MSFT, NVDA, JPM, XOM, KO", key="lab_multi",
+                               persist_state="session")
+        multi_args = (tuple(t.strip().upper() for t in others.split(",") if t.strip())[:15], period, rules_key(s),
+                      float(cost), float(rf))
+        if ui.result_button("Run on these tickers", "lab_multi_run", multi_run, *multi_args):
             with st.spinner("Walking the rules forward on each ticker…"):
-                for t in [t.strip().upper() for t in others.split(",") if t.strip()][:15]:
-                    try:
-                        r_ = lab_walk_forward(t, period, rules_key(s), float(cost), float(rf))["stats"]
-                    except (ValueError, KeyError):
-                        continue
-                    out.append({"Ticker": t, "Strategy / yr": r_["Return per year"], "Buy & hold / yr": r_["Buy & hold per year"],
-                                "Worst drop": r_["Worst drop"], "B&H worst drop": r_["Buy & hold worst drop"],
-                                "Trades": r_["Trades"], "Winning trades": r_["Win rate"],
-                                "Beat B&H": "Yes" if r_["Return per year"] > r_["Buy & hold per year"] else "No"})
+                out = multi_run(*multi_args).to_dict("records")
             if out:
                 odf = pd.DataFrame(out)
                 st.dataframe(odf, hide_index=True, width="stretch", column_config={
@@ -346,7 +378,7 @@ with tabs[0]:
 with tabs[1]:
     st.caption("Every ready-made strategy on the same stock and the same dates, side by side.")
     chosen = st.multiselect("Strategies", list(builder.TEMPLATES)[1:-1],
-                            default=list(builder.TEMPLATES)[1:-1])
+                            default=list(builder.TEMPLATES)[1:-1], key="lab_cmp", persist_state="session")
     if chosen:
         runs = {}
         with st.spinner("Walking each strategy forward…"):
@@ -389,7 +421,7 @@ with tabs[1]:
                    "Build and test to tweak the rules. " + ui.WALK_FORWARD_NOTE)
 
 # ---------------------------------------------------------------------------
-@st.cache_data(ttl=12 * 3600, show_spinner=False)
+@data.ttl_cache(12 * 3600, disk=True)
 def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: float, rules: str = "plus") -> dict:
     return live.dive_zone_walk_forward(int(years.rstrip("y")), cash, slots, cost_bps, rules, universe)
 
@@ -406,20 +438,19 @@ def leader_dip_tab():
         "above 25, holds 7 at a time, and parks idle cash in SPY. Strategy Playbook explains why it works.</div>",
         unsafe_allow_html=True)
     q = st.columns(4)
-    universe = q[0].selectbox("Stocks", ["S&P 500", "Nasdaq-100"], key="ld_uni")
-    years = q[1].segmented_control("History", ["10y", "20y"], default="10y", key="ld_years") or "10y"
-    cash_label = q[2].selectbox("Idle cash", list(leader_dip.CASH_CHOICES), index=0, key="ld_cash",
+    universe = q[0].selectbox("Stocks", ["S&P 500", "Nasdaq-100"], key="ld_uni", persist_state="session")
+    years = q[1].segmented_control("History", ["10y", "20y"], default="10y", key="ld_years", persist_state="session") or "10y"
+    cash_label = q[2].selectbox("Idle cash", list(leader_dip.CASH_CHOICES), index=0, key="ld_cash", persist_state="session",
                                 help=leader_dip.CASH_HELP)
-    slots = q[3].slider("Slots", 3, 20, leader_dip.SLOTS, key="ld_slots_plus", help=tip("ld_slots"))
+    slots = q[3].slider("Slots", 3, 20, leader_dip.SLOTS, key="ld_slots_plus", persist_state="session", help=tip("ld_slots"))
     st.caption(f"Costs: {cost:g} bps on each buy and each sell (set at the top of the page; the research used 10).")
-    if not (st.button(f"Backtest Dive Zone on the {universe}", type="primary", key="ld_run")
-            or st.session_state.get("ld_ran")):
+    run_args = (universe, years, leader_dip.CASH_CHOICES[cash_label], int(slots), float(cost))
+    if not ui.result_button(f"Backtest Dive Zone on the {universe}", "ld_run", leader_dip_run, *run_args, type="primary"):
         st.caption("Downloads daily prices for every stock in the index, so the first run takes a minute.")
         return
-    st.session_state.ld_ran = True
     try:
         with st.spinner(f"Downloading the {universe}, then picking settings year by year…"):
-            res = leader_dip_run(universe, years, leader_dip.CASH_CHOICES[cash_label], int(slots), float(cost))
+            res = leader_dip_run(*run_args)
     except ValueError as e:
         st.warning(str(e))
         return
@@ -501,99 +532,6 @@ def leader_dip_tab():
 with tabs[2]:
     leader_dip_tab()
 
-
-CAT = Path(__file__).resolve().parents[1] / "sharkfin" / "research_data" / "catalyst_lab"
-
-
-def _cat(name: str) -> pd.DataFrame:
-    f = CAT / f"{name}.csv"
-    return pd.read_csv(f) if f.exists() else pd.DataFrame()
-
-
-def _pct_cols(df: pd.DataFrame, skip=()) -> dict:
-    return {c: st.column_config.NumberColumn(format="percent") for c in df.columns
-            if c not in skip and pd.api.types.is_float_dtype(df[c]) and df[c].abs().max() < 5}
-
-
-def catalyst_tab():
-    st.markdown("<div class='sf-note'>News and event strategies, tested on point-in-time S&amp;P 500 members (and FDA "
-                "records for biotech) with no look-ahead: rules picked on 2006 - Oct 2021, graded on Oct 2021 - Nov 2026. "
-                "None of these is a sure thing; the tables show how often each setup worked and how many times it "
-                "happened.</div>", unsafe_allow_html=True)
-    pb = _cat("post_beat")
-    if not pb.empty:
-        st.subheader("Buy after a strong beat", help="Bought at the open after the reaction day, so the beat and the "
-                                                     "reaction are known first. Returns are vs SPY.")
-        st.dataframe(pb, hide_index=True, width="stretch", column_config=_pct_cols(pb))
-        st.caption("In big stocks the drift after a beat has mostly faded since 2021. The setup that held in both "
-                   "periods: a stock 30%+ below its high that beats by 10%+, jumps 5%+ and grows EPS 25%+.")
-    bm = _cat("beat_model")
-    if not bm.empty:
-        st.subheader("Can we predict a beat?", help="Gradient-boosted model on what was known the day before each "
-                                                    "report; AUC 0.5 is a coin flip, 1.0 perfect.")
-        st.dataframe(bm, hide_index=True, width="stretch", column_config=_pct_cols(bm, skip=("AUC (grade)",)))
-        st.caption("Beats are fairly predictable, but the stock's move on the day is a coin flip at every level of "
-                   "confidence: expected beats are already priced in. The model can flag a likely big move, not its direction.")
-    bs = _cat("breadth_setups")
-    if not bs.empty:
-        st.subheader("Washed-out breadth", help="Up-volume share: the part of the day's S&P 500 volume in rising "
-                                                "stocks. Below 0.10 is a '90% down day'.")
-        rec = _cat("breadth_recent")
-        if not rec.empty:
-            last = rec.iloc[-1]
-            low = rec.loc[rec["upvol"].idxmin()]
-            st.markdown(f"Latest reading ({last.iloc[0]}): up-volume share **{last['upvol']:.2f}**, advancers "
-                        f"**{last['adv']:.2f}**. Lowest in the last 30 days: **{low['upvol']:.2f}** on {low.iloc[0]}.")
-        view = bs[bs["Period"] != "2006-2026"]
-        st.dataframe(view, hide_index=True, width="stretch", column_config=_pct_cols(view))
-    fd = _cat("fda_decisions")
-    if not fd.empty:
-        st.subheader("FDA decisions by company size", help="Approvals of new drugs and biologics and complete "
-                                                           "response letters from openFDA; returns vs XBI.")
-        st.dataframe(fd, hide_index=True, width="stretch", column_config=_pct_cols(fd))
-        st.caption("Small caps ($300M-2B) move the most: +12% on approvals, -27% on rejections. Failed companies "
-                   "that delisted are missing from Yahoo, so post-rejection rebounds look better than they were.")
-    sp = _cat("sec_pdufa")
-    if not sp.empty:
-        st.subheader("Trading a known FDA decision date", help="PDUFA dates taken from company 8-Ks (2012 on), "
-                     "traded only after the filing that announced them. Dates that were later extended are left out. "
-                     "Medians vs XBI after costs.")
-        st.dataframe(sp, hide_index=True, width="stretch", column_config=_pct_cols(sp))
-        st.caption("Holding through the decision loses at every size; in micro caps the stock falls in 3 of 4 "
-                   "decisions. The one edge is the run-up in micro caps: buy 20 trading days before, sell the day "
-                   "before. It worked in 2021-26 but not in 2012-21, with about 70 cases. A positive Phase 3 "
-                   "first did not make holding through any safer.")
-    sr = _cat("sec_readouts")
-    if not sr.empty:
-        st.subheader("Trial readouts (Phase 2/3 topline)", help="Press releases in 8-Ks, sorted by their headline. "
-                     "Reaction is the close before the filing to the close one session after; the 3 months start at "
-                     "the next open. Medians vs XBI.")
-        st.dataframe(sr, hide_index=True, width="stretch", column_config=_pct_cols(sr))
-        st.caption("A failed trial costs 65-75% in small companies. Companies call most readouts positive, and "
-                   "those move only a few percent; over the next 3 months they lag biotech most of the time. Stocks do "
-                   "not run up into readouts: the dates are rarely known in advance.")
-    sd = _cat("sec_dilution")
-    if not sd.empty:
-        st.subheader("Dilution alarm: after a big jump", help="Every 3-day jump of 30%+ vs XBI in these biotechs, "
-                     "and whether a stock offering (424B4/424B5) followed. A shelf is an S-3 filed in the 3 years before.")
-        st.dataframe(sd, hide_index=True, width="stretch", column_config=_pct_cols(sd))
-        st.caption("With a shelf on file, 1 in 6 small caps sells stock within 10 days of a jump, vs 1 in 25 "
-                   "without. After a positive readout jumps 20%+, 6 in 10 sell stock within 10 days. Either way the "
-                   "next 3 months usually trail biotech: taking profit into the jump beats holding it.")
-    rr = _cat("radar_rules")
-    if not rr.empty:
-        st.subheader("Speculation Radar rules on every S&P 500 stock")
-        st.dataframe(rr, hide_index=True, width="stretch", column_config=_pct_cols(rr, skip=("Stocks held on average",)
-                                                                                 + tuple(c for c in rr if "Sharpe" in c)))
-    kt = _cat("kalshi_tests")
-    if not kt.empty:
-        st.subheader("Kalshi odds as a signal", help="Fed-decision and recession odds since 2023; QQQ from the next day.")
-        st.dataframe(kt, hide_index=True, width="stretch", column_config=_pct_cols(kt, skip=("Corr. with next week",)))
-        st.caption("The odds move with the market, not ahead of it: correlations with QQQ's next week are near zero.")
-
-
-with tabs[3]:
-    catalyst_tab()
 
 st.caption("A backtest on one stock is one path of history. Rules tuned until they look perfect on the past usually "
            "disappoint in the future, so check them on other stocks too.")

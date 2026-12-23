@@ -128,16 +128,41 @@ def series(ohlcv: pd.DataFrame, key: str, n: int | None, market: pd.Series | Non
     return memo[k]
 
 
-def _fmt_value(v: float) -> str:
-    return f"{v:g}"
+# What each indicator is called in a sentence ("{n}" is its length in trading days).
+PLAIN = {
+    "Price": "the closing price", "SMA": "the {n}-day average price (SMA)", "EMA": "the {n}-day EMA",
+    "Bollinger upper": "the upper {n}-day Bollinger band", "Bollinger middle": "the {n}-day Bollinger middle line",
+    "Bollinger lower": "the lower {n}-day Bollinger band", "N-day high": "the highest price of the previous {n} days",
+    "N-day low": "the lowest price of the previous {n} days", "RSI": "the {n}-day RSI",
+    "Stochastic %K": "the {n}-day stochastic", "ADX": "the {n}-day ADX (trend strength)",
+    "MACD line": "the MACD line", "MACD signal": "the MACD signal line", "MACD histogram": "the MACD histogram",
+    "Return over N days %": "the {n}-day return", "Distance from SMA %": "the gap between price and its {n}-day average",
+    "ATR %": "the {n}-day ATR (daily range as % of price)", "Relative volume": "volume vs its {n}-day average",
+    "OBV trend": "OBV vs its {n}-day average", "Market vs SMA %": "the S&P 500's gap to its {n}-day average",
+}
+UNITS = {"pct": "{v:g}%", "ratio": "{v:g}x", "price": "${v:g}"}
+
+
+def plain(key: str, n: int | None) -> str:
+    i = INDICATORS[key]
+    return PLAIN.get(key, i.label).replace("{n}", str(int(n or i.default_n or 0)))
+
+
+def _fmt_value(v: float, key: str | None = None) -> str:
+    kind = INDICATORS[key].kind if key in INDICATORS else ""
+    return UNITS.get(kind, "{v:g}").format(v=v)
 
 
 def describe(c: dict) -> str:
-    """Plain-English sentence for one condition."""
-    lhs = label(c["ind"], c.get("n"))
+    """One rule as a plain-English sentence, numbers and units spelled out."""
+    lhs = plain(c["ind"], c.get("n"))
     if c["op"] in UNARY:
-        return f"{lhs} {c['op']} (vs {int(c.get('lookback') or 5)} days ago)"
-    rhs = _fmt_value(c.get("value", 0)) if c.get("rhs", VALUE) == VALUE else label(c["rhs"], c.get("rn"))
+        k = int(c.get("lookback") or 5)
+        return f"{lhs} is {'higher' if c['op'] == 'is rising' else 'lower'} than it was {k} trading days ago"
+    rhs = _fmt_value(c.get("value", 0), c["ind"]) if c.get("rhs", VALUE) == VALUE else plain(c["rhs"], c.get("rn"))
+    if c["op"].startswith("crosses"):
+        side = "below" if c["op"] == "crosses above" else "above"
+        return f"{lhs} {c['op']} {rhs} (it was {side} it the day before)"
     return f"{lhs} {c['op']} {rhs}"
 
 

@@ -20,13 +20,9 @@ profits into the bounce, and keep the rest of the money working in SPY.
   Portfolio: 7 equal slots, biggest 6-month gainers first. Money not in trades sits in SPY while SPY closed
   above its 200-day the day before, and in T-bills otherwise.
 
-SharkFin's Nov 2026 re-run (``growth_lab.py``: point-in-time S&P 500 members, 0.1% cost per side), settings
-picked on 2006 - Oct 2021 and graded on Oct 2021 - Nov 6 2026: 26.6% a year, Sharpe 1.14 (after T-bills), worst
-drop 21.2%, 64% of trades won, +1.4% a trade (Dec 2026 re-run: stocks Yahoo dropped restored from the price vault,
-a broken Paramount feed removed, idle SPY cash traded at the open and close; it first read 28.9%, Sharpe 1.18).
-SPY made 12.5% a year with a 24.5% worst drop. The Oct-Nov 2026 chip and software selloff cost it about 20% while SPY lost 5.5%, because it kept
-buying falling leaders. None of the VIX, GEX or breadth filters tested would have helped on the picking window;
-the no-recent-miss check helped on both windows (before it: 27.6% a year, Sharpe 1.13).
+Backtest (``growth_lab.py``: point-in-time S&P 500 members, 0.1% cost per side), settings picked on 2006 - Oct
+2021 and graded on Oct 13 2021 - Dec 18 2026: 28.0% a year, Sharpe 1.20 (after T-bills), worst drop 21.2%, 64% of
+trades won, +1.4% a trade. SPY made 12.0% a year with a 24.5% worst drop.
 
 The original rules ("classic": no quality points, no target or 200-day exit, SPY-only switch, 10 slots, cash in
 T-bills) stay in the code for tests and comparisons only. Everything is computed from data up to the signal close,
@@ -606,7 +602,8 @@ def _with_benchmarks(wf: dict, market_close: pd.Series, rf: pd.Series, close: pd
         br.iloc[0] = 0.0
         wf[f"{name}_equity"] = (1 + br).cumprod()
         wf[f"{name}_stats"] = stats(wf[f"{name}_equity"], rf_s)
-    wf["stats"] = stats(wf["equity"], rf_s, wf["trades"] if len(wf["trades"]) else None)
+    no_trades = pd.DataFrame(columns=["Why it sold", "Return", "Days held"])  # still report 0 trades, not leave them out
+    wf["stats"] = stats(wf["equity"], rf_s, wf["trades"] if len(wf["trades"]) else no_trades)
     wf["symbols"] = int(c.shape[1])
     return wf
 

@@ -1,5 +1,5 @@
 """Strategy Playbook: SharkFin's two researched strategies (Dive Zone and Tech Breakout Rider), how each works,
-today's signals, how to use them together, and what the Nov 2026 research tested and threw out."""
+today's signals and how to use them together."""
 
 from pathlib import Path
 
@@ -13,12 +13,12 @@ from sharkfin.explain import tip
 
 ui.header("Strategy Playbook",
           "Two researched strategies for growth investors: Dive Zone buys sharp dips in market leaders, Tech Breakout "
-          "Rider rides tech trends for months. Graded on the five years to Nov 6 2026, including the Oct-Nov selloff.")
+          "Rider rides tech trends for months. Graded on Oct 2021 - Dec 18 2026, years the settings never saw.")
 
 START = 10_000
 LD, BR = pb.LD, pb.BR
-BOTH, NOTES = "Using both", "What we tested"
-VIEWS = [LD, BR, BOTH, NOTES]
+BOTH = "Using both"
+VIEWS = [LD, BR, BOTH]
 SPY, QQQ = "S&P 500 (SPY)", "Nasdaq-100 (QQQ)"
 LAB = Path(pb.__file__).with_name("research_data") / "growth_lab"
 TAGS = {LD: "Swing · about 5 days", BR: "Trend · about 3 months"}
@@ -59,21 +59,8 @@ def overview():
             f"<div class='tg'>{ui.h(TAGS[k])}</div><div class='big'>{f['return']:.1%}<span> a year</span></div>"
             f"<div class='sub'>Sharpe {f['sharpe']:.2f} · worst drop {abs(f['worst']):.0%} · 2022 {f['y2022']:+.0%}</div>"
             f"<div class='bl'>{ui.h(BLURB[k])}</div></div>")
-    s, q = pb.FACTS[SPY], pb.FACTS[QQQ]
-    cards.append(
-        f"<div class='sf-strat' style='--c:{ui.color(pb.COLORS[SPY])}'><div class='nm'>The yardstick</div>"
-        f"<div class='tg'>Buy and hold</div><div class='big'>{s['return']:.1%}<span> a year (SPY)</span></div>"
-        f"<div class='sub'>Sharpe {s['sharpe']:.2f} · worst drop {abs(s['worst']):.0%} · 2022 {s['y2022']:+.0%}</div>"
-        f"<div class='bl'>QQQ made {q['return']:.1%} a year, Sharpe {q['sharpe']:.2f}, worst drop {abs(q['worst']):.0%}."
-        "</div></div>")
-    cards.append(
-        "<div class='sf-strat' style='--c:var(--sf-down)'><div class='nm'>Dropped in Nov 2026</div>"
-        "<div class='tg'>Didn't make the cut</div><div class='big'>4<span> ideas cut</span></div>"
-        "<div class='sub'>TQQQ Day + Night, Classic Dive Zone, momentum rotation, fear buying</div>"
-        "<div class='bl'>And none of 18 VIX, GEX and crash filters improved the two that stayed. See What we tested."
-        "</div></div>")
     st.markdown(f"<div class='sf-strats'>{''.join(cards)}</div>", unsafe_allow_html=True)
-    st.caption("Oct 13 2021 to Nov 6 2026, after 0.1% costs on every buy and sell, on the stocks that were in the S&P 500 "
+    st.caption("Oct 13 2021 to Dec 18 2026, after 0.1% costs on every buy and sell, on the stocks that were in the S&P 500 "
                "on each date. Settings were picked on older data, so this window is out of sample.")
 
 
@@ -96,7 +83,7 @@ def switch_strip():
 
 
 overview()
-view = st.segmented_control("Strategy", VIEWS, default=LD, key="pb_view", label_visibility="collapsed") or LD
+view = st.segmented_control("Strategy", VIEWS, default=LD, key="pb_view", persist_state="session", label_visibility="collapsed") or LD
 if view in (LD, BR):
     switch_strip()
 
@@ -117,8 +104,9 @@ def kpis(name: str, key: str):
         {"label": "Edge per trade", "value": pct(f["edge"], 1, True),
          "delta": f"wins {f['avg_win']:+.1%} · losses {f['avg_loss']:+.1%}", "delta_color": "off", "delta_arrow": "off",
          "help": "What the average trade made after costs."},
-        {"label": "Nov 2026 selloff", "value": pct(f["nov2026"], 1, True), "delta": f"SPY {spy['nov2026']:+.1%}",
-         "delta_color": "off", "delta_arrow": "off", "help": "Oct 12 to Nov 6 2026, when chip and software stocks fell hard."},
+        {"label": "Worst month-long slide", "value": pct(f["nov2026"], 1, True), "delta": f"SPY {spy['nov2026']:+.1%}",
+         "delta_color": "off", "delta_arrow": "off",
+         "help": "Oct 13 to Nov 6 2026, when chip and software stocks fell hard: the kind of stretch to expect."},
     ], key=key, cols=6)
 
 
@@ -145,7 +133,7 @@ def research_charts(names: list[str], key: str, since: str = pb.GRADE[0]):
     yr = pb.yearly({k: series[k] for k in names}).loc[2016:]
     fig2 = go.Figure([go.Bar(x=yr.index.astype(str), y=yr[k] * 100, name=k, marker_color=pb.COLORS.get(k, ui.MUTED))
                       for k in names])
-    fig2.update_layout(title="Year by year (2026 to Nov 6)", yaxis_ticksuffix="%", barmode="group", hovermode="x unified")
+    fig2.update_layout(title="Year by year (2026 to Dec 18)", yaxis_ticksuffix="%", barmode="group", hovermode="x unified")
     a, b = st.columns([3, 2])
     with a:
         ui.plotly(fig, 360, key=f"{key}_g")
@@ -185,13 +173,13 @@ SURVIVOR_NOTE = ("Stocks are only ranked and traded on days they were in the S&P
                  "most takeovers and failures stay in; some that left before 2016 have no prices anywhere free, so a "
                  "little survivorship bias remains in the 20-year test.")
 YEARS = {"10y": 10, "20y": 20}
-TECH_SURVIVOR_NOTE = ("Stocks are only traded on days they were in the S&P 500, but the tech list comes from today's "
-                      "sector table, so tech names that have since left the index are missing (survivorship bias): "
-                      "expect these results to run high.")
+TECH_SURVIVOR_NOTE = ("Stocks are only traded on days they were in the S&P 500. This live test uses today's tech list, "
+                      "so tech names that have since left the index are missing and the result runs high; the research "
+                      "numbers above include the ones free data still has prices for.")
 
 
 # ---- Dive Zone ----------------------------------------------------------------
-@st.cache_data(ttl=12 * 3600, show_spinner=False)
+@data.ttl_cache(12 * 3600, disk=True)
 def ld_backtest(years: str, cash: str, slots: int, cost_bps: float) -> dict:
     return live.dive_zone_walk_forward(YEARS[years], cash, slots, cost_bps)
 
@@ -221,16 +209,14 @@ def dive_zone_view():
                   f"{f['win']:.0%} win. It made {f['return']:.1%} a year against SPY's {pb.FACTS[SPY]['return']:.1%}, "
                   f"with a Sharpe of {f['sharpe']:.2f}. Older data agrees: {f['older']}.", "buy")
         text_card("The risks",
-                  f"Buying dips fails when a whole sector breaks. From Oct 12 to Nov 6 2026 it lost "
-                  f"{abs(f['nov2026']):.0%} (SPY {pb.FACTS[SPY]['nov2026']:+.1%}) as it kept buying chip and software "
-                  f"leaders that kept falling; before that the five years stood at {f['before_crash']}. No stop "
-                  f"loss, so one trade can lose 20%. With fills 0.25% worse: {f['stress']}. "
+                  f"Buying dips fails when a whole sector breaks: from Oct 13 to Nov 6 2026 it lost "
+                  f"{abs(f['nov2026']):.0%} (SPY {pb.FACTS[SPY]['nov2026']:+.1%}) buying chip and software leaders "
+                  f"that kept falling. No stop loss, so one trade can lose 20%. With fills 0.25% worse: {f['stress']}. "
                   "<b>Plan on 15-25% a year</b>, with drops of 20%+.", "sell")
     research_charts([LD, SPY, QQQ], "ld")
 
     st.subheader("Today's signals", help="Every S&P 500 stock checked against the rules at the last close.")
-    if st.button("Scan the S&P 500 now", type="primary", key="pb_ld_scan") or st.session_state.get("pb_ld_scanned"):
-        st.session_state.pb_ld_scanned = True
+    if ui.result_button("Scan the S&P 500 now", "pb_ld_scan", live.leader_dip_today, type="primary"):
         with st.spinner("Downloading the S&P 500 and checking every stock…"):
             now = live.leader_dip_today()
         if now.empty:
@@ -238,18 +224,18 @@ def dive_zone_view():
         else:
             ld_signals(now)
     else:
-        st.caption("Downloads two years of prices for every S&P 500 stock, so the first scan takes a minute. "
-                   "Top Performers → Swing setups shows the same list and logs every signal.")
+        st.caption("Downloads two years of prices for every S&P 500 stock, so the first scan takes a minute.")
 
     with st.expander("Walk-forward test on the S&P 500 of each date"):
         q = st.columns(3)
-        years = q[0].segmented_control("History", list(YEARS), default="10y", key="pb_ld_years") or "10y"
-        cash_lbl = q[1].selectbox("Idle cash", list(leader_dip.CASH_CHOICES), key="pb_ld_cash", help=leader_dip.CASH_HELP)
-        slots = q[2].slider("Slots", 3, 15, leader_dip.SLOTS, key="pb_ld_slots", help=tip("ld_slots"))
-        if st.button("Run the walk-forward test", key="pb_ld_run"):
+        years = q[0].segmented_control("History", list(YEARS), default="10y", key="pb_ld_years", persist_state="session") or "10y"
+        cash_lbl = q[1].selectbox("Idle cash", list(leader_dip.CASH_CHOICES), key="pb_ld_cash", persist_state="session", help=leader_dip.CASH_HELP)
+        slots = q[2].slider("Slots", 3, 15, leader_dip.SLOTS, key="pb_ld_slots", persist_state="session", help=tip("ld_slots"))
+        ld_args = (years, leader_dip.CASH_CHOICES[cash_lbl], int(slots), leader_dip.COST_BPS)
+        if ui.result_button("Run the walk-forward test", "pb_ld_run", ld_backtest, *ld_args):
             try:
                 with st.spinner("Downloading every stock that was in the S&P 500, then picking settings year by year…"):
-                    res = ld_backtest(years, leader_dip.CASH_CHOICES[cash_lbl], int(slots), leader_dip.COST_BPS)
+                    res = ld_backtest(*ld_args)
             except ValueError as e:
                 st.warning(str(e))
                 return
@@ -296,7 +282,7 @@ def ld_signals(now: pd.DataFrame):
 
 
 # ---- Tech Breakout Rider ----------------------------------------------------
-@st.cache_data(ttl=12 * 3600, show_spinner=False)
+@data.ttl_cache(12 * 3600, disk=True)
 def br_backtest(years: str, slots: int, cost_bps: float) -> dict:
     n = YEARS[years]
     period = data.yahoo_period(n)
@@ -331,20 +317,18 @@ def breakout_view():
         text_card("Why it works",
                   "Trend following. Tech leaders breaking out tend to keep running for months, because the earnings "
                   "revisions and fund flows behind them don't stop overnight. It is wrong half the time, but losers "
-                  f"are cut at about {f['avg_loss']:.0%} while winners average {f['avg_win']:+.0%}: a 3-to-1 payoff. "
-                  "It caught every big wave of the last five years: +84% in the 2023-24 AI run (QQQ +92%) and +88% in "
-                  "the 2026 memory run (QQQ +23%).", "buy")
+                  f"are cut at about {f['avg_loss']:.0%} while winners average {f['avg_win']:+.0%}: a "
+                  f"{f['payoff']:.1f}-to-1 payoff, which is where the return comes from.", "buy")
         text_card("The risks",
-                  f"It leans on a few monster winners: {f['stress']}. It lost {abs(f['y2022']):.0%} in 2022, its worst "
-                  f"drop was {abs(f['worst']):.0%}, and on older data it was ordinary: 14.7% a year in 2006-21 (QQQ 15.8%), "
+                  f"It leans on a few big winners a year. It lost {abs(f['y2022']):.0%} in 2022, its worst drop was "
+                  f"{abs(f['worst']):.0%}, and on older data it was ordinary: 14.6% a year in 2006-21 (QQQ 15.8%), "
                   f"{f['older']}. "
                   "<b>Keep it the smaller part of the money</b>, and let winners run: cutting them early removes the "
                   "edge.", "sell")
     research_charts([BR, QQQ, SPY], "br")
 
     st.subheader("Today's signals", help="Every tech stock checked against the rules at the last close.")
-    if st.button("Scan tech stocks now", type="primary", key="pb_br_scan") or st.session_state.get("pb_br_scanned"):
-        st.session_state.pb_br_scanned = True
+    if ui.result_button("Scan tech stocks now", "pb_br_scan", live.breakout_today, type="primary"):
         with st.spinner("Downloading tech stocks and checking for breakouts…"):
             now = live.breakout_today()
         if now.empty:
@@ -356,13 +340,14 @@ def breakout_view():
 
     with st.expander("Walk-forward test on tech stocks"):
         q = st.columns(3)
-        years = q[0].segmented_control("History", list(YEARS), default="10y", key="pb_br_years") or "10y"
-        slots = q[1].slider("Slots", 3, 20, breakout_rider.SLOTS, key="pb_br_slots")
-        cost = q[2].number_input("Cost per side (bps)", 0.0, 50.0, breakout_rider.COST_BPS, 1.0, key="pb_br_cost")
-        if st.button("Run the walk-forward test", key="pb_br_run"):
+        years = q[0].segmented_control("History", list(YEARS), default="10y", key="pb_br_years", persist_state="session") or "10y"
+        slots = q[1].slider("Slots", 3, 20, breakout_rider.SLOTS, key="pb_br_slots", persist_state="session")
+        cost = q[2].number_input("Cost per side (bps)", 0.0, 50.0, breakout_rider.COST_BPS, 1.0, key="pb_br_cost", persist_state="session")
+        br_args = (years, int(slots), float(cost))
+        if ui.result_button("Run the walk-forward test", "pb_br_run", br_backtest, *br_args):
             try:
                 with st.spinner("Picking settings year by year and trading each next year…"):
-                    res = br_backtest(years, int(slots), float(cost))
+                    res = br_backtest(*br_args)
             except ValueError as e:
                 st.warning(str(e))
                 return
@@ -426,16 +411,15 @@ def both_view():
     a, b = st.columns([3, 2])
     with a:
         text_card("70% Dive Zone, 30% Tech Breakout Rider",
-                  f"Over the last five years this mix made <b>{f['return']:.1%} a year</b> with a Sharpe of "
+                  f"Since Oct 2021 this mix made <b>{f['return']:.1%} a year</b> with a Sharpe of "
                   f"{f['sharpe']:.2f} and a worst drop of {abs(f['worst']):.0%} ({f['y2022']:+.1%} in 2022): smoother "
                   f"than either alone, because the two only move together about half the time (correlation 0.52). "
-                  "Be clear about what that is: picked on 2006-21 data, the best mix was 80 / 20, and re-picked "
-                  "every year it averaged about 85 / 15. The extra Breakout Rider is a growth tilt for catching the "
+                  "On 2006-21 data the best mix was 80-90% Dive Zone, with 70 / 30 nearly as good; the extra "
+                  "Breakout Rider is a growth tilt for catching the "
                   "next AI-style wave, more than the older data asked for.", "")
     with b:
         steps_card("Running it", [
-            "<b>After the close:</b> scan both strategies here or on Top Performers → Swing setups, and note each "
-            "signal's limit price.",
+            "<b>After the close:</b> scan both strategies on this page and note each signal's limit price.",
             "<b>Before the open:</b> place the limit buys (day orders) for your free slots, strongest first; add Dive "
             "Zone's profit-target sell once a buy fills.",
             "<b>Exits:</b> sell at the open anything whose exit fired at the close.",
@@ -457,7 +441,7 @@ def both_view():
     c1, c2 = st.columns([3, 2])
     with c1:
         st.subheader("Try your own split", help="Re-runs the research's daily returns, rebalanced monthly.")
-        w = st.slider("Share in Dive Zone", 0, 100, 70, 5, key="pb_w_ld", format="%d%%")
+        w = st.slider("Share in Dive Zone", 0, 100, 70, 5, key="pb_w_ld", persist_state="session", format="%d%%")
         mine = pb.mix(d, {LD: w / 100, BR: 1 - w / 100})
         sm = pb.stats(mine.loc[pb.GRADE[0]:pb.GRADE[1]], d["tbill"])
         pick = pb.stats(mine.loc[pb.PICK[0]:pb.PICK[1]], d["tbill"])
@@ -470,11 +454,11 @@ def both_view():
             {"label": "Sharpe in 2006-21", "value": f"{pick['Sharpe']:.2f}", "delta": "before the test window",
              "delta_color": "off", "delta_arrow": "off"},
         ], key="pb_mine")
-        st.caption("Tuning the split until the last five years look best is how backtests fool people; the last tile "
+        st.caption("Tuning the split until the recent years look best is how backtests fool people; the last tile "
                    "shows the same split on the older data.")
     with c2:
         st.subheader("Your money")
-        amount = st.number_input("Account size ($)", 1_000, 100_000_000, 50_000, 5_000, key="pb_amount")
+        amount = st.number_input("Account size ($)", 1_000, 100_000_000, 50_000, 5_000, key="pb_amount", persist_state="session")
         sp_ = pb.split(float(amount), {LD: w / 100, BR: 1 - w / 100})
         rows = [{"Strategy": k, "Share": v["weight"], "Money": v["sleeve"],
                  "Each position": v["position"] if v["sleeve"] > 0 else np.nan,
@@ -489,100 +473,18 @@ def both_view():
     with st.expander("Year by year"):
         st.dataframe(yr, width="stretch", key="pb_years",
                      column_config={k: st.column_config.NumberColumn(format="percent") for k in yr.columns})
-        st.caption("2026 runs to Nov 6. Years before Oct 2021 are the window the settings were picked on.")
-
-
-# ---- What we tested -----------------------------------------------------------
-def notes_view():
-    st.markdown("<div class='sf-note'>Everything below was graded the same way: decided at the close with data known "
-                "by then, filled on later prices, costs on every trade, settings and filters chosen on 2006 - Oct 2021 "
-                "and judged on Oct 2021 - Nov 6 2026. A missing price is never filled from a later date.</div>",
-                unsafe_allow_html=True)
-    st.subheader("Waves and crashes", help="How each strategy did in the moves people remember.")
-    w = lab_table("windows").set_index(lab_table("windows").columns[0])
-    w = w[[c for c in (LD, BR, SPY, QQQ) if c in w]]
-    st.dataframe(w, width="stretch", key="pb_windows",
-                 column_config={c: st.column_config.NumberColumn(format="percent") for c in w.columns})
-    st.caption("Dive Zone shines in normal pullbacks and bear markets (2008: −10% vs SPY −46%; 2022: −7% vs −18%). "
-               "Its weak spot is a fast sector-wide breakdown in the very leaders it buys, like Oct-Nov 2026. Breakout "
-               "Rider is the reverse: it lags in chop and wins big in waves.")
-
-    a, b = st.columns(2)
-    with a:
-        text_card("VIX and GEX filters: no help",
-                  "We tried 11 entry filters on both strategies: VIX bands, VIX term structure (VIX above VIX3M), "
-                  "SqueezeMetrics GEX above or below its 1-year median, GEX in its bottom 20%, positive GEX, and a "
-                  "low-GEX-or-high-VIX combination. <b>None raised the Sharpe ratio on 2006-21</b>, and every one cut "
-                  "returns, so none were added. Dive Zone already uses VIX where it helps: VIX above 20 counts as a "
-                  "quality point and VIX above 25 lets it buy panics.", "sell")
-        text_card("Crash guards: no help either",
-                  "To dodge selloffs like Nov 2026 we tested 7 guards: market breadth, QQQ above its 50-day, SPY's "
-                  "20-day drop, VIX spikes, the stock's sector above its 50-day, and the stock above its 50-day. A "
-                  "breadth guard would have cut the Nov loss from 20% to 14%, but it lowered the Sharpe ratio on "
-                  "2006-21, so adding it now would be fitting to the last month. Dive Zone stays as it is.", "")
-    with b:
-        text_card("Momentum rotation: dropped",
-                  "Holding the 5-20 S&amp;P 500 or tech stocks with the best 6- or 12-month gain, re-picked monthly. "
-                  "The best version on 2006-21 (top 5 tech, 6-month) made 22% a year but with a 38% worst drop and a "
-                  "Sharpe of 0.61 in the last five years, and lost 30% in the Nov 2026 selloff. The 12-month S&amp;P "
-                  "500 versions made 0-2% a year. Not good enough to keep.", "sell")
-        text_card("Buying fear: a signal, not a strategy",
-                  "Since 1999, QQQ bought the day after VIX closed above 30 was up 78% of the time 6 months later "
-                  "(average +13%, vs +7% on a random day); above 40, 95% of the time (+24%). Buying a 4-6% down day "
-                  "had no edge at all. As a stand-alone strategy (own QQQ for months after a VIX spike, cash "
-                  "otherwise) it trailed simply holding QQQ, so it isn't one. The lesson: <b>a VIX close above 30 is "
-                  "a good time to add to long-term holdings</b>, not to sell. VIX peaked at 28 on Nov 5 2026.", "buy")
-    a, b = st.columns(2)
-    with a:
-        text_card("Dec 2026: 12 more ideas, none adopted",
-                  "Momentum, 52-week-high leaders, low volatility plus momentum, multi-asset trend, sector rotation, 2x "
-                  "Nasdaq above its 200-day, dual momentum, and four changes to the 70 / 30 plan, each with textbook "
-                  "settings fixed in advance. Eleven failed on 2006-21. Splitting Dive Zone's idle cash between SPY and "
-                  "gold scored better in both windows, but a gain that size has a 16-35% chance of being luck, and it "
-                  "did worse in 2013-21, so it isn't the default.", "sell")
-    with b:
-        text_card("Breakout Rider without hindsight",
-                  "Its record uses today's list of tech stocks, which flatters the past. The same rules on every S&amp;P "
-                  "500 stock of the date made <b>23.3% a year, Sharpe 0.81</b>, in the graded window, against 28.9% and "
-                  "0.95. Still well ahead of SPY's 12.5%, but expect something closer to the lower number.", "")
-    ev = lab_table("crash_events")
-    show = ev[["Event", "Events", "3 months avg", "6 months avg", "6 months up", "12 months avg", "12 months up", "Latest"]]
-    with st.expander("QQQ after fear events, since 1999"):
-        st.dataframe(show, hide_index=True, width="stretch", key="pb_events", column_config={
-            **{c: st.column_config.NumberColumn(format="percent") for c in
-               ("3 months avg", "6 months avg", "6 months up", "12 months avg", "12 months up")},
-            "Events": st.column_config.NumberColumn(help="Counted at most once every 20 trading days.")})
-        st.caption("Bought at the next open after the event. 'Up' is the share of events where QQQ was higher by then.")
-    with st.expander("Every filter result"):
-        ft = lab_table("confluence_filters")
-        st.dataframe(ft[["Strategy", "Filter", "pick Sharpe", "grade Sharpe", "pick Return per year", "grade Return per year",
-                         "grade Worst drop", "Trades"]], hide_index=True, width="stretch", key="pb_filters",
-                     column_config={c: st.column_config.NumberColumn(format="percent") for c in
-                                    ("pick Return per year", "grade Return per year", "grade Worst drop")})
-        gd = lab_table("dive_zone_guards")
-        st.dataframe(gd[["Guard", "pick Sharpe", "grade Sharpe", "grade Return per year", "Nov 2026 selloff", "Trades"]],
-                     hide_index=True, width="stretch", key="pb_guards",
-                     column_config={c: st.column_config.NumberColumn(format="percent") for c in
-                                    ("grade Return per year", "Nov 2026 selloff")})
-        st.caption("'pick' is 2006 - Oct 2021, where a filter has to prove itself; 'grade' is the five years after.")
-    text_card("Also retired: TQQQ Day + Night",
-              "The intraday TQQQ pair made money in research, but its edge was 0.2-0.3% a trade, it needed a check "
-              "every 30 minutes and an order before 15:50, and SharkFin is now aimed at mid-to-long-term growth "
-              "investing. Classic Dive Zone (the original Leader Dip rules) is gone too: the current rules beat it "
-              "every way.", "")
+        st.caption("2026 runs to Dec 18. Years before Oct 2021 are the window the settings were picked on.")
 
 
 if view == LD:
     dive_zone_view()
 elif view == BR:
     breakout_view()
-elif view == BOTH:
-    both_view()
 else:
-    notes_view()
+    both_view()
 
 st.caption("All research numbers are backtests after trading costs on the stocks that were in the S&P 500 on each date. "
-           "Settings were picked on earlier data and graded on Oct 2021 - Nov 2026; the walk-forward tests on this page "
+           "Settings were picked on earlier data and graded on Oct 2021 - Dec 2026; the walk-forward tests on this page "
            "re-pick them every year. Past results don't guarantee future ones, and none of this is investment advice. "
            "SharkFin never places orders.")
 ui.disclaimer()

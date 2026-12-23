@@ -1,17 +1,17 @@
-# Graph Report - sharkfin  (2026-12-19)
+# Graph Report - sharkfin  (2026-12-22)
 
 ## Corpus Check
-- 92 files · ~219,440 words
+- 91 files · ~215,887 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 69 file(s) not represented in the graph (top: .csv 66, (none) 1, .toml 1)
 
 ## Summary
-- 2145 nodes · 5519 edges · 99 communities (90 shown, 9 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 155 edges (avg confidence: 0.86)
+- 2123 nodes · 5422 edges · 94 communities (84 shown, 10 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 164 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `046aedf3`
+- Built from commit: `6d1ceea9`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -22,9 +22,9 @@
 - builder.py
 - Top Performers Page
 - forecasting.py
-- test_voice_import.py
-- neuro_lab.py
-- breakout_rider.py
+- earnings_history
+- alerts.py
+- test_audit.py
 - home.py
 - day_night.py
 - live.py
@@ -32,12 +32,12 @@
 - sentiment.py
 - data.py
 - test_app.py
-- test_audit.py
-- pathlib
+- streamlit
+- sharkfin/__init__.py
 - nq_regimes.py
-- Neat
+- neat_core.py
 - sharkfin/portfolio.py
-- jump_lab.py
+- math
 - factors.py
 - catalyst_lab.py
 - steps
@@ -53,7 +53,7 @@
 - pandas
 - assess
 - Sign-in and private portfolios: setup
-- prefetch
+- cached
 - Evolving trading strategies with NEAT, plus Merton jump-diffusion (Nov 2026)
 - drivers.py
 - MCP Servers
@@ -63,15 +63,15 @@
 - load
 - Offline Test Design
 - test_core.py
-- valuation.py
+- store.py
 - ui.py
 - SharkFin audit, Dec 4 2026
-- fit_merton
+- NQ strategy lab: results (October 2026)
 - Results
 - neuro_lab.py
 - draw
 - DataFrame
-- streamlit
+- catalysts.py
 - strategy_lab.py
 - edge_lab.py
 - SharkFin App
@@ -79,49 +79,44 @@
 - alpaca_bars
 - today_view
 - voice.py
-- DataFrame
+- _finite
 - sharkfin/__init__.py
-- math
-- test_leaks.py
-- neat_core.py
+- kalshi_daily
+- theme_turn
+- frontier_build.py
 - json
 - Phone alerts (free, through ntfy)
 - test_voice_import.py
-- store.py
+- intraday_bars
 - swing_engine.py
-- starting_fcf
-- history
-- backtest
 - test_catalyst_lab.py
-- alerts.py
+- ttl_cache
+- fda_study
+- test_catalyst_lab.py
+- load
 - 2. How the Speculation Radar finds themes, and whether that works
-- NQ strategy lab: results (October 2026)
+- forward_growth
 - scanner.py
-- news
-- download
+- carry_forward
 - ratings.py
-- test_store.py
+- Identity
 - Forecasts Page (Walk-forward Ensemble)
-- sys
-- app_pages/portfolio.py
-- json
+- opex_days
 - streamlit
 - Strategy check, Dec 19 2026
 - ping
 - numpy
-- _intraday_ttl
 - test_rss_feeds_download_with_a_timeout
-- carry_forward
 - fakes.py
-- _NYSECalendar
+- test_failed_downloads_are_remembered_briefly_and_keep_the_last_good_answer
 
 ## God Nodes (most connected - your core abstractions)
-1. `ttl_cache()` - 39 edges
+1. `ttl_cache()` - 50 edges
 2. `Financials` - 39 edges
 3. `_line()` - 28 edges
 4. `catalysts_view()` - 25 edges
-5. `build_tab()` - 25 edges
-6. `main()` - 25 edges
+5. `main()` - 25 edges
+6. `build_tab()` - 23 edges
 7. `backtest()` - 23 edges
 8. `_sw()` - 22 edges
 9. `quality_metrics()` - 22 edges
@@ -130,14 +125,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `Rules` --references--> `sp500_members()`  [INFERRED]
   docs/GROWTH_LAB.md → sharkfin/data.py
-- `How the backtests avoid leakage` --references--> `run()`  [INFERRED]
-  docs/NQ_STRATEGY_LAB.md → sharkfin/walkforward.py
 - `3. A cash-timing shortcut in the engine (fixed: see section 8)` --references--> `run()`  [INFERRED]
   docs/AUDIT_2026_12.md → sharkfin/swing_engine.py
-- `2. The live scan matches the backtest` --references--> `test_dive_zone_live_reading_matches_the_backtest_signal()`  [INFERRED]
-  docs/AUDIT_2026_12.md → tests/test_audit.py
-- `2. The live scan matches the backtest` --references--> `test_breakout_live_reading_matches_the_backtest_signal()`  [INFERRED]
-  docs/AUDIT_2026_12.md → tests/test_audit.py
+- `How the backtests avoid leakage` --references--> `run()`  [INFERRED]
+  docs/NQ_STRATEGY_LAB.md → sharkfin/walkforward.py
+- `2. The live scan matches the backtest` --references--> `recent_miss()`  [INFERRED]
+  docs/AUDIT_2026_12.md → sharkfin/leader_dip.py
+- `2. The live scan matches the backtest` --references--> `missed_recently()`  [INFERRED]
+  docs/AUDIT_2026_12.md → sharkfin/leader_dip.py
 
 ## Import Cycles
 - None detected.
@@ -147,95 +142,103 @@
 - **Far-to-Near Swell Rendering Pipeline** — sharkfin_assets_ocean_draw, sharkfin_assets_ocean_surface, sharkfin_assets_ocean_fillbelow, sharkfin_assets_ocean_reach, sharkfin_assets_ocean_swell [EXTRACTED 1.00]
 - **Backtest Integrity Safeguards** — readme_sliding_walk_forward, readme_no_lookahead_leak_test, readme_point_in_time_sp500 [INFERRED 0.85]
 
-## Communities (99 total, 9 thin omitted)
+## Communities (94 total, 10 thin omitted)
 
 ### Community 0 - "Financials"
-Cohesion: 0.16
-Nodes (8): altman_z(), default_growth(), Financials, _line(), piotroski_f_score(), quality_metrics(), _statements(), test_piotroski_and_altman()
+Cohesion: 0.06
+Nodes (29): core_long_checklist(), net_buyback_yield(), altman_z(), dcf(), DCFResult, default_growth(), Financials, implied_prices() (+21 more)
 
 ### Community 1 - "pickle"
-Cohesion: 0.18
-Nodes (11): _cached_panel(), _earnings_fresh(), _earnings_from_disk(), _earnings_to_disk(), _panel_file(), _panel_load(), _panel_save(), _patched() (+3 more)
+Cohesion: 0.13
+Nodes (16): _cached_panel(), _call_file(), _call_load(), _call_save(), code_version(), _earnings_fresh(), _earnings_from_disk(), _earnings_to_disk() (+8 more)
 
 ### Community 2 - "sec_lab.py"
 Cohesion: 0.08
-Nodes (26): _Client, dilution_table(), _era(), full_text(), future_dates(), headline_class(), main(), pdufa_dates() (+18 more)
+Nodes (27): clean_text(), _Client, dilution_table(), _era(), full_text(), future_dates(), headline_class(), main() (+19 more)
 
 ### Community 3 - "builder.py"
-Cohesion: 0.05
-Nodes (48): market_beta(), _add(), C(), _close(), compare_templates(), condition_mask(), describe(), describe_strategy() (+40 more)
+Cohesion: 0.07
+Nodes (40): market_beta(), C(), _close(), compare_templates(), condition_mask(), describe(), describe_strategy(), _fmt_value() (+32 more)
 
 ### Community 4 - "Top Performers Page"
 Cohesion: 0.19
 Nodes (11): Combined Plan (50/20/30), Core Longs Screen, Could Run Screen, Market Dashboard Page, Market Regime Light, SharkFin Ratings and Shark Score, Strategy Lab Page, Strategy Playbook Page (+3 more)
 
 ### Community 5 - "forecasting.py"
-Cohesion: 0.07
+Cohesion: 0.06
 Nodes (18): run_forecast(), ArimaModel, BayesianDrift, DampedTrendETS, ensemble_forecast(), fit_garch(), nll(), ForecastResult (+10 more)
 
-### Community 7 - "neuro_lab.py"
-Cohesion: 0.21
-Nodes (4): market_features(), raw_features(), StatArbTask, to_cube()
+### Community 6 - "earnings_history"
+Cohesion: 0.33
+Nodes (4): analyst_data(), load(), earnings_histories(), earnings_history()
 
-### Community 8 - "breakout_rider.py"
-Cohesion: 0.19
-Nodes (9): backtest(), latest(), qqq_gate(), signal_frames(), stock_status(), tech_universe(), walk_forward(), evaluate() (+1 more)
+### Community 7 - "alerts.py"
+Cohesion: 0.14
+Nodes (17): compose(), holding_exits(), new_topic(), portfolio_threat(), run(), send(), signal_lines(), threat_line() (+9 more)
+
+### Community 8 - "test_audit.py"
+Cohesion: 0.09
+Nodes (19): 2. The live scan matches the backtest, backtest(), latest(), qqq_gate(), signal_frames(), stock_status(), tech_universe(), walk_forward() (+11 more)
 
 ### Community 9 - "home.py"
-Cohesion: 0.11
-Nodes (13): stat(), tile(), card(), pct(), stage_pill(), updown(), compact_frame(), _finite() (+5 more)
+Cohesion: 0.13
+Nodes (15): stat(), tile(), today_view(), overview(), switch_strip(), card(), pct(), stage_pill() (+7 more)
 
 ### Community 10 - "day_night.py"
-Cohesion: 0.12
-Nodes (17): backtest(), bands(), close_location(), day_leg(), decision_location(), hold_after_check(), leg_stats(), night_leg() (+9 more)
+Cohesion: 0.14
+Nodes (13): backtest(), bands(), close_location(), day_leg(), decision_location(), hold_after_check(), leg_stats(), night_leg() (+5 more)
 
 ### Community 11 - "live.py"
-Cohesion: 0.09
-Nodes (20): todays_signals(), last_years(), universe(), yahoo_period(), breakout_today(), dive_zone_latest(), dive_zone_misses(), dive_zone_walk_forward() (+12 more)
+Cohesion: 0.08
+Nodes (22): br_backtest(), todays_signals(), last_years(), sp500_table(), universe(), yahoo_period(), breakout_today(), dive_zone_latest() (+14 more)
 
 ### Community 12 - "DataFrame"
-Cohesion: 0.09
-Nodes (22): catalysts_view(), could_run_tab(), _col(), core_long_checklist(), core_long_screen(), could_run(), earnings_beat_flag(), earnings_summary() (+14 more)
+Cohesion: 0.16
+Nodes (10): _col(), core_long_screen(), earnings_beat_flag(), earnings_summary(), insider_summary(), revision_balance(), volume_read(), _z() (+2 more)
 
 ### Community 13 - "sentiment.py"
-Cohesion: 0.13
-Nodes (14): aggregate_sentiment(), BM25, clean_text(), dedupe(), hours_old(), is_noise(), label(), rank_articles() (+6 more)
+Cohesion: 0.16
+Nodes (12): aggregate_sentiment(), BM25, clean_text(), dedupe(), hours_old(), is_noise(), label(), rank_articles() (+4 more)
 
 ### Community 14 - "data.py"
 Cohesion: 0.09
-Nodes (29): html_to_text(), all_symbols(), analyst_data(), load(), earnings_histories(), earnings_history(), _edgar_filings(), financials() (+21 more)
+Nodes (18): all_symbols(), financials(), industry_members(), info(), infos(), market_caps(), market_status(), news() (+10 more)
 
 ### Community 15 - "test_app.py"
-Cohesion: 0.18
-Nodes (20): offline(), _ok(), _page(), _scanned(), test_forecast_drivers_change_with_the_timeframe(), test_news_catalysts_view_and_10k_compare(), test_news_flags_big_beats(), test_page_renders() (+12 more)
+Cohesion: 0.15
+Nodes (19): offline(), _ok(), _page(), _scanned(), test_forecast_drivers_change_with_the_timeframe(), test_news_catalysts_view_and_10k_compare(), test_news_flags_big_beats(), test_page_renders() (+11 more)
 
-### Community 16 - "test_audit.py"
+### Community 16 - "streamlit"
+Cohesion: 0.12
+Nodes (17): catalysts_view(), _filings(), render(), _tone_line(), disclaimer(), esc(), fetch_all(), header() (+9 more)
+
+### Community 17 - "sharkfin/__init__.py"
 Cohesion: 0.14
-Nodes (10): _bought_by(), _panel(), _scramble_after(), test_breakout_rider_backtest_is_blind_to_later_prices(), test_broken_price_feeds_are_dropped_but_real_crashes_are_kept(), test_dive_zone_backtest_is_blind_to_later_prices(), test_dive_zone_live_reading_matches_the_backtest_signal(), test_earnings_miss_check_is_blind_to_later_reports() (+2 more)
+Nodes (5): reload_changed_sharkfin(), make_ohlcv(), ohlcv(), price_panel(), _saved_results_per_test()
 
 ### Community 18 - "nq_regimes.py"
 Cohesion: 0.10
-Nodes (21): evaluate(), day_view(), _allowed(), _bands(), catalogue(), cell_names(), _cut(), day_matrix() (+13 more)
+Nodes (20): evaluate(), swing_returns(), _allowed(), _bands(), catalogue(), cell_names(), _cut(), day_matrix() (+12 more)
 
-### Community 19 - "Neat"
-Cohesion: 0.16
-Nodes (7): Config, Innovations, Neat, safe_fitness(), evolve(), _fit(), test_neat_learns_a_product_rule_and_stays_acyclic()
+### Community 19 - "neat_core.py"
+Cohesion: 0.12
+Nodes (12): genome_from_json(), activate(), Config, Conn, Genome, Innovations, Neat, Node (+4 more)
 
 ### Community 20 - "sharkfin/portfolio.py"
 Cohesion: 0.15
 Nodes (13): _cluster_var(), compare_allocations(), efficient_frontier(), expected_returns(), hrp(), max_sharpe(), min_variance(), _portfolio_stats() (+5 more)
 
-### Community 21 - "jump_lab.py"
-Cohesion: 0.16
-Nodes (11): surface(), bs_price(), calibrate_surface(), resid(), safe(), implied_vol(), merton_iv(), merton_price() (+3 more)
+### Community 21 - "math"
+Cohesion: 0.10
+Nodes (19): download(), surface(), bs_price(), calibrate_surface(), resid(), safe(), cumulant_functions(), fit_merton() (+11 more)
 
 ### Community 22 - "factors.py"
-Cohesion: 0.11
-Nodes (19): backtest_price_composite(), composite_scores(), earnings_factor_frame(), _earnings_table(), explain(), falling_knife(), fundamental_factor_frame(), is_cyclical() (+11 more)
+Cohesion: 0.10
+Nodes (23): backtest_price_composite(), composite_scores(), earnings_factor_frame(), _earnings_table(), explain(), falling_knife(), fundamental_factor_frame(), is_cyclical() (+15 more)
 
 ### Community 23 - "catalyst_lab.py"
-Cohesion: 0.08
-Nodes (25): beat_model(), breadth(), breadth_setups(), earnings_events(), _earnings_table(), entry_delay_table(), fda_study(), fda_table() (+17 more)
+Cohesion: 0.15
+Nodes (18): beat_model(), breadth_setups(), earnings_events(), _earnings_table(), entry_delay_table(), fda_table(), _forward(), _hold_for() (+10 more)
 
 ### Community 24 - "steps"
 Cohesion: 0.06
@@ -246,28 +249,28 @@ Cohesion: 0.14
 Nodes (20): breakout(), bucket_table(), crash_events(), crash_guards(), dive_zone(), earnings_horizons(), entry_zones(), fear_buyer() (+12 more)
 
 ### Community 26 - "nq_gex_plays.py"
-Cohesion: 0.11
-Nodes (18): bs(), _call_wall_fade(), catalogue(), _days(), fly_trades(), value(), main(), move_vs_implied() (+10 more)
+Cohesion: 0.12
+Nodes (17): bs(), _call_wall_fade(), catalogue(), _days(), fly_trades(), value(), main(), move_vs_implied() (+9 more)
 
 ### Community 27 - "walkforward.py"
 Cohesion: 0.11
-Nodes (12): _day(), Fold, folds(), grid(), _neighbours(), pick(), run(), sharpe() (+4 more)
+Nodes (13): gate_grid(), _day(), Fold, folds(), grid(), _neighbours(), pick(), run() (+5 more)
 
 ### Community 28 - "nq_lab.py"
-Cohesion: 0.11
-Nodes (31): atr(), buy_hold(), dip_in_calm(), donchian(), ema(), ema_cross(), ema_pullback(), ema_vix_sized() (+23 more)
+Cohesion: 0.12
+Nodes (29): atr(), buy_hold(), dip_in_calm(), donchian(), ema(), ema_cross(), ema_pullback(), ema_vix_sized() (+21 more)
 
 ### Community 29 - "Day"
-Cohesion: 0.16
-Nodes (16): bollinger_fade(), bracket(), Day, day_long_only(), ema_cross_5m(), _ema_rows(), _filter(), first_true() (+8 more)
+Cohesion: 0.17
+Nodes (15): bollinger_fade(), bracket(), Day, day_long_only(), ema_cross_5m(), _ema_rows(), _filter(), gap_fade() (+7 more)
 
 ### Community 30 - "test_nq_lab.py"
 Cohesion: 0.14
 Nodes (14): cut(), test_engine_cash_returns_split_at_the_open(), test_money_set_aside_for_an_unfilled_buy_sits_out_of_spy_that_day(), _market(), _settings(), _signal(), test_bracket_counts_the_stop_when_stop_and_target_share_a_bar(), test_cutting_off_the_future_changes_no_past_result() (+6 more)
 
 ### Community 31 - "leader_dip.py"
-Cohesion: 0.15
-Nodes (14): dive_zone_status(), _align(), _band(), latest(), market_on(), percentile_against(), quality_points(), regime() (+6 more)
+Cohesion: 0.09
+Nodes (26): dive_zone_status(), _align(), backtest(), _band(), drop_recent_misses(), latest(), market_on(), _members() (+18 more)
 
 ### Community 32 - "run"
 Cohesion: 0.20
@@ -278,8 +281,8 @@ Cohesion: 0.06
 Nodes (36): compare(), positions(), run(), Strategy, build_features(), adx(), atr(), bollinger() (+28 more)
 
 ### Community 34 - "pandas"
-Cohesion: 0.25
-Nodes (13): bundled_misses(), closes(), _earnings(), test_backtest_misses_only_remove_buys(), test_breakout_buy_ok_only_removes_trades(), test_drop_recent_misses_switches_off_only_those_signals(), test_earnings_frames_count_from_the_reaction_day(), test_missed_recently_uses_the_last_report_only() (+5 more)
+Cohesion: 0.14
+Nodes (21): bundled_misses(), test_broken_price_feeds_are_dropped_but_real_crashes_are_kept(), test_vault_fills_missing_stocks_and_leaves_full_downloads_alone(), closes(), _earnings(), test_backtest_misses_only_remove_buys(), test_breakout_buy_ok_only_removes_trades(), test_drop_recent_misses_switches_off_only_those_signals() (+13 more)
 
 ### Community 35 - "assess"
 Cohesion: 0.16
@@ -289,9 +292,9 @@ Nodes (12): assess(), level_of(), next_earnings(), portfolio_returns(), _ramp(),
 Cohesion: 0.18
 Nodes (9): 1. Supabase (about 3 minutes), 2. Google sign-in (about 5 minutes), 3. Streamlit secrets, Moving to your own domain later, Sign-in and private portfolios: setup, "Hey SharkFin" (sidebar, every page), Import from a screenshot (Portfolio), Voice commands and screenshot import (+1 more)
 
-### Community 37 - "prefetch"
-Cohesion: 0.11
-Nodes (16): load_scan(), _copy(), _is_empty(), prefetch(), deco(), cached(), key_of(), load() (+8 more)
+### Community 37 - "cached"
+Cohesion: 0.22
+Nodes (13): _copy(), _is_empty(), prefetch(), deco(), cached(), from_disk(), key_of(), load() (+5 more)
 
 ### Community 38 - "Evolving trading strategies with NEAT, plus Merton jump-diffusion (Nov 2026)"
 Cohesion: 0.12
@@ -310,64 +313,64 @@ Cohesion: 0.67
 Nodes (4): SharkFin Brand Identity (finance / stock-gains theme), SharkFin Logo, Shark Fin Over Waves Icon, SharkFin Wordmark (rising chart line in 'i')
 
 ### Community 42 - "vault.py"
-Cohesion: 0.15
+Cohesion: 0.14
 Nodes (10): _bad(), _broken(), broken_columns(), build(), fill(), fill_close(), _from_alpaca(), load() (+2 more)
 
 ### Community 43 - "sharkfin/playbook.py"
-Cohesion: 0.17
-Nodes (13): best_weights(), correlations(), drawdowns(), _grid(), growth(), load(), mix(), sleeve() (+5 more)
+Cohesion: 0.16
+Nodes (14): best_weights(), correlations(), drawdowns(), _grid(), growth(), load(), mix(), sleeve() (+6 more)
 
 ### Community 44 - "load"
 Cohesion: 0.09
-Nodes (11): fetch(), first_usable(), _folds_beating_cash(), intraday_frames(), load(), main(), rotation(), run_one() (+3 more)
+Nodes (11): deflated_sharpe(), fetch(), first_usable(), _folds_beating_cash(), intraday_frames(), load(), main(), rotation() (+3 more)
 
 ### Community 47 - "test_core.py"
 Cohesion: 0.07
-Nodes (19): fair_value_summary(), forward_growth(), _earn_table(), _one_day_matrix(), test_alpaca_bars_retries_a_failed_span_and_never_returns_a_holed_history(), run(), test_core_long_screen_filters_value_traps(), test_drawdown_simple() (+11 more)
+Nodes (25): _intraday_ttl(), fair_value_summary(), _earn_table(), _one_day_matrix(), _panel(), test_alpaca_bars_retries_a_failed_span_and_never_returns_a_holed_history(), run(), test_day_leg_buys_only_above_band_and_vwap_and_never_rebuys_at_the_sell_check() (+17 more)
 
-### Community 48 - "valuation.py"
-Cohesion: 0.09
-Nodes (16): dcf(), DCFResult, implied_prices(), justified_pb_value(), monte_carlo_dcf(), regression_multiple(), reverse_dcf(), ScoreResult (+8 more)
+### Community 48 - "store.py"
+Cohesion: 0.17
+Nodes (13): auth_configured(), cloud_all(), _cloud_read(), _cloud_write(), hash_id(), _headers(), _read_file(), _secrets() (+5 more)
 
 ### Community 49 - "ui.py"
-Cohesion: 0.07
-Nodes (28): overview(), Code, choices(), account_box(), alerts_box(), asset(), color(), day_color() (+20 more)
+Cohesion: 0.08
+Nodes (23): Code, price_of(), account_box(), alerts_box(), asset(), color(), day_color(), guest_notice() (+15 more)
 
 ### Community 50 - "SharkFin audit, Dec 4 2026"
-Cohesion: 0.20
-Nodes (8): 1. Look-ahead: none found, 4. Yahoo is quietly deleting stocks from the backtests (fixed: see section 8), 5. Fixes, 6. Pages, Day and Night (Playwright), 7. Library checks, 8. The fixes (Dec 4 2026, after Adi's go-ahead), SharkFin audit, Dec 4 2026, test_theme_basket_keeps_a_foreign_listing_return_across_holidays()
+Cohesion: 0.18
+Nodes (9): 1. Look-ahead: none found, 3. A cash-timing shortcut in the engine (fixed: see section 8), 4. Yahoo is quietly deleting stocks from the backtests (fixed: see section 8), 5. Fixes, 6. Pages, Day and Night (Playwright), 7. Library checks, 8. The fixes (Dec 4 2026, after Adi's go-ahead), SharkFin audit, Dec 4 2026 (+1 more)
 
-### Community 51 - "fit_merton"
-Cohesion: 0.20
-Nodes (6): download(), cumulant_functions(), jump_features(), merton_moments(), rolling_fits(), test_symbolic_cumulants_match_simulation_and_fit_recovers_parameters()
+### Community 51 - "NQ strategy lab: results (October 2026)"
+Cohesion: 0.25
+Nodes (8): Data: what was real and what was approximated, Day-trade results (test years Apr 2019 to Oct 2026), How the backtests avoid leakage, How the strategies that held up work, NQ strategy lab: results (October 2026), Rerun, Swing results (test years May 2015 to Oct 2026), What GEX showed
 
 ### Community 52 - "Results"
 Cohesion: 0.18
 Nodes (10): Caveats, Entry ranges, Growth lab (Nov 2026), Results, Rules, Strategies (graded Oct 2021 to Nov 6 2026), Strategy Lab starting points, Tested and not adopted (+2 more)
 
 ### Community 53 - "neuro_lab.py"
-Cohesion: 0.13
-Nodes (10): evolve_all(), original_s1(), original_s2(), publish(), tag_of(), load_px(), OverlayTask, sharpe() (+2 more)
+Cohesion: 0.11
+Nodes (11): evolve(), _fit(), load_px(), market_features(), OverlayTask, raw_features(), sharpe(), StatArbTask (+3 more)
 
 ### Community 54 - "draw"
 Cohesion: 0.23
 Nodes (12): Animation Loop (30 fps throttle), draw(), finState(), horizon(), SharkFin Landing Sea Animation, lineAt(), moonX(), paintSky() (+4 more)
 
 ### Community 55 - "DataFrame"
-Cohesion: 0.12
-Nodes (12): factor_backtest(), download_ohlcv(), download_prices(), _fetch(), get(), _naive(), _parse_spells(), point_in_time_ohlcv() (+4 more)
-
-### Community 56 - "streamlit"
 Cohesion: 0.14
-Nodes (14): _filings(), render(), _tone_line(), switch_strip(), checklist(), disclaimer(), esc(), fetch_all() (+6 more)
+Nodes (10): factor_backtest(), download_ohlcv(), download_prices(), _fetch(), get(), point_in_time_ohlcv(), point_in_time_prices(), sp500_members() (+2 more)
+
+### Community 56 - "catalysts.py"
+Cohesion: 0.27
+Nodes (7): filing_change(), html_to_text(), new_sentences(), risk_factors_section(), _sentences(), text_similarity(), test_filing_change_finds_new_risk_language()
 
 ### Community 57 - "strategy_lab.py"
-Cohesion: 0.24
-Nodes (9): build_tab(), _cat(), catalyst_tab(), condition_rows(), _load(), _pct_cols(), _remove(), split_open_trade() (+1 more)
+Cohesion: 0.18
+Nodes (11): _add(), build_tab(), condition_rows(), lab_walk_forward(), leader_dip_run(), _load(), multi_run(), _remove() (+3 more)
 
 ### Community 58 - "edge_lab.py"
 Cohesion: 0.10
-Nodes (27): baseline_events(), _both(), breakout_confluences(), combos(), confluences(), earnings_frames(), load(), main() (+19 more)
+Nodes (27): baseline_events(), _both(), breakout_confluences(), combos(), confluences(), get(), earnings_frames(), main() (+19 more)
 
 ### Community 59 - "SharkFin App"
 Cohesion: 0.19
@@ -378,35 +381,27 @@ Cohesion: 0.29
 Nodes (4): entry_range(), _ok(), price_target(), rsi_pullback_price()
 
 ### Community 61 - "alpaca_bars"
-Cohesion: 0.15
-Nodes (9): alpaca_bars(), chunk(), alpaca_daily(), _alpaca_get(), alpaca_keys(), intraday_bars(), latest_trade(), _session() (+1 more)
+Cohesion: 0.11
+Nodes (16): alpaca_bars(), chunk(), alpaca_daily(), _alpaca_get(), alpaca_keys(), _edgar_filings(), intraday_bars(), latest_trade() (+8 more)
 
 ### Community 62 - "today_view"
-Cohesion: 0.18
-Nodes (9): today_view(), breadth(), direction(), headline_drivers(), macro_drivers(), move_z(), _ret(), sector_leaders() (+1 more)
+Cohesion: 0.16
+Nodes (8): breadth(), direction(), headline_drivers(), macro_drivers(), move_z(), _ret(), sector_leaders(), street_view()
 
 ### Community 63 - "voice.py"
-Cohesion: 0.14
-Nodes (12): voice_box(), brief_text(), last2(), _clean(), Command, _component(), mic(), _num() (+4 more)
+Cohesion: 0.15
+Nodes (10): _clean(), Command, _component(), mic(), _num(), parse(), speak_button(), transcribe() (+2 more)
 
-### Community 64 - "DataFrame"
-Cohesion: 0.17
-Nodes (8): 2. The live scan matches the backtest, drop_recent_misses(), missed_recently(), misses_from_histories(), recent_miss(), report_days(), sector_returns(), test_missed_recently_covers_the_same_sessions_as_the_backtest()
+### Community 64 - "_finite"
+Cohesion: 0.29
+Nodes (5): compact_frame(), _finite(), fmt_big(), fmt_num(), fmt_x()
 
-### Community 66 - "math"
-Cohesion: 0.18
-Nodes (7): crash_odds(), return_density(), fit_merton(), nll(), merton_logpdf(), deflated_sharpe(), test_crash_odds_rise_with_jump_risk()
-
-### Community 67 - "test_leaks.py"
-Cohesion: 0.23
-Nodes (8): clean_text(), _panel(), test_a_stock_that_stops_trading_sells_when_that_is_known(), test_factor_replay_keeps_a_holding_that_stops_trading_in_the_average(), test_limit_fill_and_target_on_the_same_bar_do_not_both_count(), test_members_only_trade_while_in_the_index(), test_negative_shifts_are_only_trade_outcomes(), test_nothing_is_back_filled()
-
-### Community 68 - "neat_core.py"
-Cohesion: 0.13
-Nodes (12): _genome(), genome_json(), genome_from_json(), activate(), Conn, describe(), expr(), Genome (+4 more)
+### Community 68 - "frontier_build.py"
+Cohesion: 0.16
+Nodes (10): evolve_all(), _genome(), genome_json(), original_s1(), original_s2(), publish(), tag_of(), describe() (+2 more)
 
 ### Community 69 - "json"
-Cohesion: 0.29
+Cohesion: 0.25
 Nodes (5): api_key(), available(), _default(), stream_answer(), stream_report()
 
 ### Community 70 - "Phone alerts (free, through ntfy)"
@@ -414,62 +409,46 @@ Cohesion: 0.29
 Nodes (6): Each user (in the app), Keeping it running, One-time setup (about 3 minutes), Phone alerts and the threat level, Phone alerts (free, through ntfy), Portfolio threat level
 
 ### Community 71 - "test_voice_import.py"
-Cohesion: 0.21
-Nodes (7): claude_positions(), clean_rows(), _json_array(), parse_positions(), _to_float(), test_claude_reply_is_cleaned(), test_parse_positions_one_line_and_two_line_layouts()
+Cohesion: 0.12
+Nodes (9): claude_positions(), clean_rows(), _json_array(), ocr_text(), parse_positions(), _to_float(), test_claude_reply_is_cleaned(), test_oversized_image_refused_before_decoding() (+1 more)
 
-### Community 72 - "store.py"
-Cohesion: 0.20
-Nodes (11): auth_configured(), cloud_all(), _cloud_read(), _cloud_write(), hash_id(), _headers(), _secrets(), _section() (+3 more)
+### Community 72 - "intraday_bars"
+Cohesion: 0.50
+Nodes (3): intraday_bars(), test_day_night_legs_never_overlap_and_are_buy_only(), test_night_leg_ignores_everything_after_1530()
 
 ### Community 73 - "swing_engine.py"
-Cohesion: 0.14
-Nodes (7): 3. A cash-timing shortcut in the engine (fixed: see section 8), daily_cash(), panel_adx(), panel_atr(), run(), stats(), test_cash_before_the_first_yield_is_not_back_filled()
+Cohesion: 0.16
+Nodes (5): daily_cash(), panel_adx(), panel_atr(), run(), stats()
 
-### Community 74 - "starting_fcf"
+### Community 74 - "test_catalyst_lab.py"
 Cohesion: 0.24
-Nodes (4): net_buyback_yield(), normalized_fcf(), starting_fcf(), _v()
+Nodes (8): breadth(), first_in(), panel(), test_after_close_report_reacts_next_session_and_features_ignore_later_prices(), test_breadth_counts_members_only_and_ignores_later_days(), test_breadth_flags_a_washout_day(), test_first_in_takes_one_entry_per_episode(), test_stage_panel_matches_the_radar()
 
-### Community 75 - "history"
-Cohesion: 0.14
-Nodes (8): lab_walk_forward(), leader_dip_run(), portfolio_threat(), history(), market_history(), risk_free_rate(), tbill_yields(), ttm()
-
-### Community 76 - "backtest"
-Cohesion: 0.23
-Nodes (8): backtest(), _members(), plus_frames(), signal_frames(), _panel(), test_leader_dip_backtest_fills_limits_and_exits(), test_leader_dip_idle_cash_choices(), test_leader_dip_signals_have_no_lookahead()
+### Community 75 - "ttl_cache"
+Cohesion: 0.11
+Nodes (14): report_change(), history(), market_history(), _naive(), risk_free_rate(), sec_document_text(), tbill_yields(), _treasury() (+6 more)
 
 ### Community 77 - "test_catalyst_lab.py"
-Cohesion: 0.11
-Nodes (17): Play, radar(), stage(), stage_history(), stats(), Theme, test_speculation_stage_history_uses_only_past_prices(), panel() (+9 more)
-
-### Community 78 - "alerts.py"
-Cohesion: 0.15
-Nodes (16): compose(), holding_exits(), new_topic(), run(), send(), signal_lines(), threat_line(), valid_topic() (+8 more)
+Cohesion: 0.13
+Nodes (11): prices(), all_tickers(), Play, radar(), stage(), stage_history(), stats(), Theme (+3 more)
 
 ### Community 79 - "2. How the Speculation Radar finds themes, and whether that works"
 Cohesion: 0.13
 Nodes (14): 1. Improving Dive Zone, Breakout Rider and the ranking, 2. How the Speculation Radar finds themes, and whether that works, 3. Your idea: a "low bar" earnings beat in a beaten-down growth sector, As a portfolio, Dive Zone (as is: 20.5%/yr pick, Sharpe 1.20; 27.6%/yr grade, Sharpe 1.13), Edge lab: strategy research, round 2 (Nov 14 2026), Firing now (as of Nov 13 2026), How big is a breakthrough? (+6 more)
 
-### Community 80 - "NQ strategy lab: results (October 2026)"
-Cohesion: 0.25
-Nodes (8): Data: what was real and what was approximated, Day-trade results (test years Apr 2019 to Oct 2026), How the backtests avoid leakage, How the strategies that held up work, NQ strategy lab: results (October 2026), Rerun, Swing results (test years May 2015 to Oct 2026), What GEX showed
-
 ### Community 81 - "scanner.py"
-Cohesion: 0.16
-Nodes (15): breakout_tab(), get_universe(), leader_dip_tab(), log_prices(), log_signals(), market_close(), ratings_tab(), rule_signals() (+7 more)
+Cohesion: 0.19
+Nodes (7): get_universe(), load_scan(), market_close(), ratings_tab(), scan(), scan_data(), sector_ratings()
 
-### Community 82 - "news"
-Cohesion: 0.33
-Nodes (4): market_status(), news(), _parse_date(), _rss()
-
-### Community 83 - "download"
-Cohesion: 0.29
-Nodes (4): prices(), download(), get(), all_tickers()
+### Community 83 - "carry_forward"
+Cohesion: 0.20
+Nodes (6): _market_gap(), nasdaq100(), sp500_ever(), download(), load(), carry_forward()
 
 ### Community 84 - "ratings.py"
 Cohesion: 0.11
 Nodes (14): peer_table(), stock_ratings(), zone_study(), _blend(), price_components(), ratings(), score_list(), sector_context() (+6 more)
 
-### Community 85 - "test_store.py"
+### Community 85 - "Identity"
 Cohesion: 0.13
 Nodes (15): Identity, load(), _local_path(), save(), FakeResp, test_accounts_are_separate(), test_cloud_outage_raises(), test_cloud_round_trip() (+7 more)
 
@@ -477,17 +456,13 @@ Nodes (15): Identity, load(), _local_path(), save(), FakeResp, test_accounts_are
 Cohesion: 0.29
 Nodes (4): Forecasts Page (Walk-forward Ensemble), GARCH(1,1) Filtered Historical Simulation, anthropic dependency (optional AI analyst), statsmodels / scipy dependencies
 
-### Community 87 - "sys"
-Cohesion: 0.38
-Nodes (3): make_ohlcv(), ohlcv(), price_panel()
-
-### Community 89 - "json"
-Cohesion: 0.50
-Nodes (3): rules_key(), _read_file(), _write_file()
+### Community 88 - "opex_days"
+Cohesion: 0.31
+Nodes (5): opex_days(), opex_week(), evaluate(), day_view(), test_opex_is_the_third_friday_or_the_day_before_a_holiday()
 
 ### Community 90 - "streamlit"
 Cohesion: 0.16
-Nodes (24): backtest_summary(), both_view(), br_backtest(), br_signals(), breakout_view(), dive_zone_view(), kpis(), lab_table() (+16 more)
+Nodes (20): backtest_summary(), both_view(), br_signals(), breakout_view(), dive_zone_view(), kpis(), lab_table(), ld_backtest() (+12 more)
 
 ### Community 91 - "Strategy check, Dec 19 2026"
 Cohesion: 0.40
@@ -498,36 +473,32 @@ Cohesion: 0.10
 Nodes (19): concurrency, cancel-in-progress, group, SUPABASE_KEY, SUPABASE_URL, jobs, ping, name (+11 more)
 
 ### Community 93 - "numpy"
-Cohesion: 0.08
-Nodes (22): bs_price(), features_from_fits(), fit_error(), forward_record(), implied_vol(), load(), load_csv(), market_inputs() (+14 more)
-
-### Community 94 - "_intraday_ttl"
-Cohesion: 0.40
-Nodes (3): _intraday_ttl(), test_intraday_cache_is_short_while_the_market_is_open(), f()
+Cohesion: 0.07
+Nodes (26): bs_price(), crash_odds(), features_from_fits(), fit_error(), forward_record(), implied_vol(), load(), load_csv() (+18 more)
 
 ### Community 98 - "fakes.py"
 Cohesion: 0.12
-Nodes (21): analyst_data(), _base_info(), download_ohlcv(), download_prices(), earnings_history(), financials(), history(), info() (+13 more)
+Nodes (20): analyst_data(), _base_info(), download_ohlcv(), download_prices(), earnings_history(), financials(), history(), info() (+12 more)
 
 ## Knowledge Gaps
 - **8 isolated node(s):** `Core Longs Screen`, `Could Run Screen`, `Strategy Returns Research Data`, `Shark Fin Over Waves Icon`, `Offline Page Tests (tests/fakes.py)` (+3 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 749 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **9 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 748 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **10 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Code` connect `ui.py` to `Sign-in and private portfolios: setup`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `Financials` (e.g. with `financials()` and `quarterly_financials()`) actually correct?**
   _`Financials` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Core Longs Screen`, `Could Run Screen`, `Strategy Returns Research Data` to the rest of the system?**
   _8 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `sec_lab.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.08156028368794327 - nodes in this community are weakly interconnected._
+- **Should `Financials` be split into smaller, more focused modules?**
+  _Cohesion score 0.0609009009009009 - nodes in this community are weakly interconnected._
 - **Why does `Sign-in and private portfolios: setup` connect `Sign-in and private portfolios: setup` to `ui.py`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
-- **Should `builder.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.05290490100616683 - nodes in this community are weakly interconnected._
+  _High betweenness centrality (0.048) - this node is a cross-community bridge._
+- **Should `pickle` be split into smaller, more focused modules?**
+  _Cohesion score 0.12535612535612536 - nodes in this community are weakly interconnected._
 - **Why does `SharkFin README` connect `Sign-in and private portfolios: setup` to `Forecasts Page (Walk-forward Ensemble)`, `SharkFin App`, `Phone alerts (free, through ntfy)`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+  _High betweenness centrality (0.046) - this node is a cross-community bridge._

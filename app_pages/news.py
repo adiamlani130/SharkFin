@@ -8,7 +8,8 @@ from sharkfin import catalysts, data, sentiment, ui
 
 ui.header("News", "Market headlines by topic, and the events that tend to move a single stock before they're priced in.")
 
-mode = st.segmented_control("View", ["Headlines", "Stock catalysts"], default="Headlines", label_visibility="collapsed")
+mode = st.segmented_control("View", ["Headlines", "Stock catalysts"], default="Headlines", label_visibility="collapsed",
+                            key="news_mode", persist_state="session")
 
 CATEGORIES = {
     "Markets": "stock market economy Fed rates inflation",
@@ -74,13 +75,13 @@ def _filings(sym: str):
         return
     st.caption(f"Compares the {tenk['filed'].iloc[1]:%Y} and {tenk['filed'].iloc[0]:%Y} reports. Most companies keep over "
                "90% of the wording; a big rewrite, especially new risk language, is worth reading.")
-    if st.button("Compare the last two annual reports"):
+    urls = (tenk["url"].iloc[0], tenk["url"].iloc[1])
+    if ui.result_button("Compare the last two annual reports", "tenk_cmp", report_change, *urls):
         with st.spinner("Downloading and comparing both reports…"):
-            new_t, old_t = data.sec_document_text(tenk["url"].iloc[0]), data.sec_document_text(tenk["url"].iloc[1])
-        if not new_t or not old_t:
+            ch = report_change(*urls)
+        if not ch:
             st.warning("Couldn't download the reports right now. Use the Open links above to read them.")
             return
-        ch = catalysts.filing_change(old_t, new_t)
         ui.metrics([
             {"label": "Wording kept", "value": ui.fmt_pct(ch["similarity"], 1),
              "help": "100% = identical wording year over year."},
@@ -92,6 +93,13 @@ def _filings(sym: str):
             st.markdown("**New language this year (sample)**")
             for sent in ch["new_sentences"]:
                 st.markdown(f"> {ui.esc(sent)}")
+
+
+@data.ttl_cache(7 * 86400, disk=True)
+def report_change(new_url: str, old_url: str) -> dict:
+    """How much the Risk Factors wording changed between two annual reports (filed documents never change)."""
+    new_t, old_t = data.sec_document_text(new_url), data.sec_document_text(old_url)
+    return catalysts.filing_change(old_t, new_t) if new_t and old_t else {}
 
 
 def catalysts_view():
@@ -157,7 +165,7 @@ if mode == "Stock catalysts":
     catalysts_view()
 else:
     query = st.text_input("Search news", placeholder="Search any topic, e.g. Nvidia earnings, tariffs, rate cut",
-                          label_visibility="collapsed")
+                          label_visibility="collapsed", key="news_q", persist_state="session")
     if query:
         render(query)
     else:

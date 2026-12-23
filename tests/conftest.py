@@ -34,3 +34,11 @@ def price_panel():
     drifts = np.linspace(-0.0006, 0.0012, k)
     rets = mkt[:, None] * rng.uniform(0.6, 1.4, k) + drifts + rng.normal(0, 0.012, (n, k))
     return pd.DataFrame(100 * np.exp(np.cumsum(rets, axis=0)), index=idx, columns=[f"S{i:02d}" for i in range(k)])
+
+
+@pytest.fixture(autouse=True)
+def _saved_results_per_test(monkeypatch, tmp_path):
+    """Results saved to disk by one test (or an earlier run) must never answer another test."""
+    from sharkfin import data
+
+    monkeypatch.setattr(data, "CALL_DIR", tmp_path / "calls")
