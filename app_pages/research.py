@@ -129,7 +129,7 @@ def stock_ratings(symbol: str, stock_close: pd.Series, inf_: dict) -> dict:
         grp = pd.concat([grp, data.infos(tuple(peers))])
     pr = ratings.ratings(panel.reindex(columns=grp.index), None, grp,
                          factors.earnings_factor_frame(data.earnings_histories(tuple(grp.index))))
-    for k in ("Value", "Earnings"):
+    for k in ("Value", "Quality", "Earnings"):
         v = pr[k].get(symbol, np.nan) if pr[k].notna().sum() >= 5 else np.nan
         out[k] = float(v) if pd.notna(v) else np.nan
     out["Shark Score"] = ratings.shark_score(out)
@@ -155,12 +155,13 @@ def sector_view():
     sc = ratings.sector_context(sym, hist["Close"], inf.get("sector"), live.market_inputs()["etf"], idx_px, idx_sec)
     rat = stock_ratings(sym, hist["Close"], {k: inf.get(k) for k in (
         "industry", "industryKey", "sector", "marketCap", "trailingEps", "trailingPE", "dividendYield", "currentPrice",
-        "regularMarketPrice")})
+        "regularMarketPrice", "freeCashflow", "totalRevenue", "ebitda", "enterpriseValue", "priceToBook",
+        "returnOnEquity", "returnOnAssets", "grossMargins", "operatingCashflow", "netIncomeToCommon")})
     if sc or rat:
         st.subheader("Against its sector",
-                     help="Context more than a signal. In SharkFin's research none of the sector readings predicted the "
-                          "next month's return, and the Shark Score only tilted the odds a little (its top fifth beat the "
-                          "average stock in 55-62% of months).")
+                     help="Context more than a signal. In SharkFin's 2010-26 research none of the sector readings or "
+                          "ratings reliably predicted the next year's return; the Shark list's safety rules did cut "
+                          "the odds of a big loss.")
     if sc:
         ui.metrics([
             {"label": f"{sc['gics']} ({sc['etf']}), 6 months", "value": ui.fmt_pct(sc["sector_6m"], 1, True),
@@ -177,12 +178,13 @@ def sector_view():
         ], key="sector")
     if rat:
         ui.metrics([{"label": ratings.NAMES[k], "value": f"{rat[k]:.0f}" if np.isfinite(rat.get(k, np.nan)) else None,
-                     "help": ratings.HELP[k]} for k in ("Shark Score", "Value", "Momentum", "Earnings", "Pullback", "Risk")],
+                     "help": ratings.HELP[k]} for k in ("Shark Score", "Value", "Quality", "Momentum", "Earnings", "Pullback",
+                                                        "Risk")],
                    key="sharkratings")
         st.caption(f"SharkFin Ratings, 0 to 100, where 50 is the middle of the sector. Momentum, Pullback and Risk are "
-                   f"ranked against the {rat['n_sector']} S&P 500 stocks in {rat['sector'] or 'its sector'}; Value and "
-                   f"Earnings against {max(rat['n_peers'] - 1, 0)} industry peers. Top Performers → Shark Score list "
-                   "ranks a whole index.")
+                   f"ranked against the {rat['n_sector']} S&P 500 stocks in {rat['sector'] or 'its sector'}; Value, "
+                   f"Quality and Earnings against {max(rat['n_peers'] - 1, 0)} industry peers. Top Performers → Shark "
+                   "list ranks a whole index.")
 
 
 # ---------------------------------------------------------------------------
@@ -467,8 +469,13 @@ with tabs[1]:
             ui.hero("Blended fair value", ui.fmt_money(fv["fair_value"]).replace("$", "&#36;"),
                     f"{ui.fmt_pct(fv['upside'], 1, True)} vs the current {ui.fmt_money(price).replace('$', '&#36;')}. "
                     f"Weighted blend of {', '.join(used)} (intrinsic value 40%, peers 40%, analysts 20%; "
-                    "missing methods are re-weighted).",
-                    ui.pill(fv["label"], "pos" if fv["upside"] > 0.1 else "neg" if fv["upside"] < -0.1 else "neu"))
+                    "missing methods are re-weighted). "
+                    f"<b>Cheaper than about {fv['percentile']:.0f}% of S&amp;P 500 stocks</b> on these measures, which "
+                    "sets the verdict: each method reads high or low for most stocks at times (a cash-flow model "
+                    "calls much of the market expensive when rates are high), so the verdict compares the stock with "
+                    "the rest of the market. In a 2010-26 replay, these verdicts did not predict the next year's return."
+                    + (" Only one method had data, so treat it with care." if fv["n_methods"] == 1 else ""),
+                    ui.pill(fv["label"], "pos" if "Under" in fv["label"] else "neg" if "Over" in fv["label"] else "neu"))
         else:
             st.info("Not enough data to value this stock (no cash-flow model, peer multiples or analyst targets).")
         rows = []
@@ -538,7 +545,7 @@ with tabs[2]:
         ui.hero("SharkFin 12-month price target", money(pt["target"]),
                 f"{ui.fmt_pct(pt['upside'], 1, True)} from {money(price)}. Bear case {money(pt['bear'])}, bull case "
                 f"{money(pt['bull'])}. The middle of {' and '.join(pt['basis'])}.",
-                ui.pill(fv["label"], "pos" if fv["upside"] > 0.1 else "neg" if fv["upside"] < -0.1 else "neu")
+                ui.pill(fv["label"], "pos" if "Under" in fv["label"] else "neg" if "Over" in fv["label"] else "neu")
                 if np.isfinite(fv["fair_value"]) else "")
         if "analyst target" not in pt["basis"]:
             st.warning("Analyst targets didn't load from Yahoo this time, so the target and entry range come from "

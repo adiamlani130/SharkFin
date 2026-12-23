@@ -354,15 +354,15 @@ def core_long_checklist(inf: dict, fin: valuation.Financials, hist: pd.DataFrame
 
 
 CORE_LONG_INTRO = (
-    "Stocks to buy and hold for months to years. Every stock has to pass six simple rules (profitable, in an uptrend, "
-    "rising steadily rather than in jumps, not too volatile, not over-borrowed, not expensive for its sector), then "
-    "the survivors are ranked by momentum, smoothness and value. <b>What it does well is avoid disasters.</b> Tested "
-    "on point-in-time S&amp;P 500 members from 2002 to 2026, about 7-10% of the top 25 lost more than a fifth over "
-    "the next year, against 11-14% of all members, and 70% were up a year later (vs 67%). Their typical return was "
-    "the same as the average stock's: the 2023-25 stretch, when the picks returned 17% vs 12%, was a good run, "
-    "not the norm.")
-CORE_SCORE_HELP = ("Momentum + smoothness of the climb + value, each in standard deviations versus the list. "
-                   "Higher is better; only stocks that pass every rule get a score.")
+    "Stocks to buy and hold for months to years. Every stock has to pass six safety rules (profitable, in an uptrend, "
+    "climbing steadily, not too volatile, not over-borrowed, not expensive for its sector), then the survivors are "
+    "ranked by Shark Score: value, quality and momentum, each against the stock's own sector. <b>What it does well is "
+    "avoid disasters.</b> Replayed on the stocks that were actually in the S&amp;P 500 each month since 2010, with "
+    "company figures from SEC filings, 6% of the top 25 lost a fifth or more over the next year in 2010-21 and 8% in "
+    "2021-25, against 10% and 14% of all members. It does not beat the market: as a portfolio it made about 12% a year "
+    "in 2010-21 and 6% in 2021-26, while SPY made 15% and 11%.")
+CORE_SCORE_HELP = ("Shark Score: value, quality and momentum, each ranked 0-100 within the stock's sector and averaged. "
+                   "Only stocks that pass every rule are listed.")
 
 _NO_FCF_SECTORS = {"Financial Services", "Real Estate"}
 
@@ -377,7 +377,7 @@ def _z(s: pd.Series) -> pd.Series:
 
 
 def core_long_screen(scores: pd.DataFrame, info_df: pd.DataFrame | None = None,
-                     top: int = 25) -> tuple[pd.DataFrame, list[dict]]:
+                     top: int = 25, rank_by: pd.Series | None = None) -> tuple[pd.DataFrame, list[dict]]:
     """Long-horizon screen: six pass/fail gates, then rank by momentum + FIP + value.
 
     Returns the ranked survivors and a funnel showing how many stocks are left
@@ -432,6 +432,8 @@ def core_long_screen(scores: pd.DataFrame, info_df: pd.DataFrame | None = None,
     zfip = _z(fip)
     zmom = _z(mom.clip(mom.quantile(0.02), mom.quantile(0.98)))
     out["Core score"] = (zmom + zfip + value.fillna(0)).reindex(out.index)
+    if rank_by is not None:  # the Shark list: rank the survivors by Shark Score instead
+        out["Core score"] = rank_by.reindex(out.index)
     out["fip"] = fip.reindex(out.index)
     for c, src in (("roe", "returnOnEquity"),):
         if c not in out:

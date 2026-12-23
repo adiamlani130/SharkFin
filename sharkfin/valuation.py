@@ -439,31 +439,60 @@ def quality_metrics(fin: Financials, market_cap: float = np.nan) -> dict:
     return {k: float(v) if v is not None and np.isfinite(v) else np.nan for k, v in out.items()}
 
 
-def fair_value_summary(price: float, estimates: dict) -> dict:
-    """Combine valuation estimates into a single blended fair value.
+# Where an upside lands among S&P 500 stocks, per method (the 0th, 5th, ... 100th percentiles). DCF and peer
+# multiples were rebuilt from SEC filings for 2023-26 (same model, sector peers); analyst targets are the Dec 2026
+# cross-section. In SharkFin's 2010-26 replay none of these verdicts sorted the next year's returns (DCF rank
+# correlation -0.02, then -0.01), and a DCF alone swings with interest rates: in 2012 two thirds of stocks read
+# "significantly undervalued", in 2026 a third "significantly overvalued". So verdicts are relative to the market.
+PCT_GRID = np.arange(0, 101, 5)
+UPSIDE_QUANTILES = {
+    "DCF": [-0.95, -0.79, -0.67, -0.58, -0.49, -0.4, -0.32, -0.24, -0.15, -0.05, 0.06, 0.19, 0.32, 0.5, 0.73, 1.04,
+            1.43, 2.12, 3.19, 5.29, 20.0],
+    "Peer multiples": [-0.95, -0.7, -0.56, -0.47, -0.4, -0.33, -0.27, -0.2, -0.14, -0.07, -0.01, 0.06, 0.14, 0.22,
+                       0.32, 0.45, 0.61, 0.84, 1.15, 1.76, 16.0],
+    "Analyst targets": [-0.33, -0.0, 0.03, 0.05, 0.07, 0.08, 0.09, 0.11, 0.12, 0.13, 0.14, 0.16, 0.17, 0.19, 0.22,
+                        0.24, 0.28, 0.34, 0.37, 0.5, 1.52],
+}
+UPSIDE_QUANTILES["Excess-return model"] = UPSIDE_QUANTILES["DCF"]
 
-    ``estimates`` maps method name -> (value, weight). Non-finite values are
-    ignored. Returns blended value, upside and a margin-of-safety label.
+
+def market_percentile(method: str, upside: float) -> float:
+    """Share of S&P 500 stocks (0-100) that this method rates as less undervalued than ``upside``."""
+    q = UPSIDE_QUANTILES.get(method, UPSIDE_QUANTILES["Peer multiples"])
+    return float(np.interp(upside, q, PCT_GRID))
+
+
+def fair_value_summary(price: float, estimates: dict) -> dict:
+    """Combine valuation estimates into a blended fair value and a verdict relative to the S&P 500.
+
+    ``estimates`` maps method name -> (value, weight). Non-finite values are ignored. The fair value is the weighted
+    geometric mean; the verdict comes from where each method's upside ranks among S&P 500 stocks (weighted the same
+    way): bottom 10% "Significantly overvalued", 10-30% "Overvalued", 30-70% "Fairly valued", and so on. With only
+    one method, the verdict never says "Significantly".
     """
-    vals = [(v, w) for v, w in estimates.values() if v is not None and np.isfinite(v) and v > 0 and w > 0]
+    vals = [(k, v, w) for k, (v, w) in estimates.items() if v is not None and np.isfinite(v) and v > 0 and w > 0]
     if not vals:
-        return {"fair_value": np.nan, "upside": np.nan, "label": "Insufficient data"}
+        return {"fair_value": np.nan, "upside": np.nan, "label": "Insufficient data", "percentile": np.nan, "n_methods": 0}
     # Weighted geometric mean: robust to one method producing an outlier.
-    lv = np.array([np.log(v) for v, _ in vals])
-    w = np.array([w for _, w in vals], dtype=float)
+    lv = np.array([np.log(v) for _, v, _ in vals])
+    w = np.array([w for _, _, w in vals], dtype=float)
     fv = float(np.exp((lv * w).sum() / w.sum()))
     up = fv / price - 1 if price else np.nan
-    if up > 0.30:
+    pct = float(np.average([market_percentile(k, v / price - 1) for k, v, _ in vals], weights=w)) if price else np.nan
+    one = len(vals) == 1
+    if not np.isfinite(pct):
+        label = "Insufficient data"
+    elif pct >= 90 and not one:
         label = "Significantly undervalued"
-    elif up > 0.10:
+    elif pct > 70:
         label = "Undervalued"
-    elif up > -0.10:
+    elif pct >= 30:
         label = "Fairly valued"
-    elif up > -0.30:
+    elif pct >= 10 or one:
         label = "Overvalued"
     else:
         label = "Significantly overvalued"
-    return {"fair_value": fv, "upside": up, "label": label}
+    return {"fair_value": fv, "upside": up, "label": label, "percentile": pct, "n_methods": len(vals)}
 
 
 def starting_fcf(fin: Financials, quarterly: Financials | None = None, info: dict | None = None,

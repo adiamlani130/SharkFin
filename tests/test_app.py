@@ -72,30 +72,30 @@ def _scanned(view=None):
 
 def test_scanner_every_tab_renders():
     at = _scanned()
-    for view in ("Rankings", "Core longs", "Shark Score list", "Does the ranking work?"):
+    for view in ("Shark list", "All stocks", "Does it work?"):
         at.session_state["tp_view"] = view
         at.run()
         _ok(at)
 
 
-def test_scanner_weights_rescore_without_downloading_again(monkeypatch):
+def test_scanner_tabs_reuse_the_scan_without_downloading_again(monkeypatch):
     calls = []
     real = data.download_prices
     monkeypatch.setattr(data, "download_prices", lambda *a, **k: calls.append(a) or real(*a, **k))
     at = _scanned()
-    first = at.dataframe[0].value.index.tolist()
     n = len(calls)
-    at.slider(key="tw_Momentum").set_value(0.5).run()
+    at.session_state["tp_view"] = "All stocks"
+    at.run()
     _ok(at)
     assert len(calls) == n
-    assert at.dataframe[0].value.index.tolist() != first
+    assert any("Quality" in str(df.value.columns.tolist()) for df in at.dataframe)
 
 
 def test_scanner_keeps_last_results_when_settings_change():
     at = _scanned()
     at.selectbox[0].set_value("Dow 30").run()
     _ok(at)
-    assert any("Showing the last scan (S&P 500 with fundamentals)" in i.value for i in at.info)
+    assert any("Showing the last scan (S&P 500 with company data)" in i.value for i in at.info)
     assert len(at.dataframe)
 
 
@@ -108,10 +108,14 @@ def test_scanner_stops_a_scan_whose_settings_changed_midway():
     assert not len(at.dataframe)
 
 
-def test_scanner_core_tab():
-    at = _scanned("Core longs")
+def test_scanner_shark_list():
+    at = _scanned("Shark list")
     _ok(at)
-    assert any("Core score" in str(df.value.columns.tolist()) for df in at.dataframe)
+    assert any("Still in" in str(df.value.columns.tolist()) for df in at.dataframe)  # the six rules' funnel
+    listed = [df for df in at.dataframe if "Shark Score" in str(df.value.columns.tolist())]
+    assert listed or any("No stock passes every rule" in i.value for i in at.info)
+    for df in listed:
+        assert df.value["Shark Score"].is_monotonic_decreasing
 
 
 def test_news_catalysts_view_and_10k_compare():
@@ -162,13 +166,10 @@ def test_news_flags_big_beats():
 
 
 def test_scanner_ranking_check():
-    at = _scanned()
-    assert any("Earnings" in str(df.value.columns.tolist()) for df in at.dataframe)
-    at.session_state["tp_view"] = "Does the ranking work?"
-    at.run()
+    at = _scanned("Does it work?")
     _ok(at)
-    assert any("Right direction" in str(df.value.columns.tolist()) for df in at.dataframe)
-    assert any(m.label == "Months ahead" for m in at.metric)
+    assert any("2010-21" in str(df.value.columns.tolist()) for df in at.dataframe)
+    assert any("No ranking picked next year's winners" in md.value for md in at.markdown)
 
 
 def test_playbook_every_view_and_scan():
