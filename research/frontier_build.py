@@ -2,10 +2,10 @@
 
 Research tooling, not imported by the app. Run the steps in order::
 
-    python -m sharkfin.frontier_build data       # prices + weekly Merton jump fits -> .lab4/
-    python -m sharkfin.frontier_build evolve     # re-run the NEAT runs the page replays (a few minutes each)
-    python -m sharkfin.frontier_build publish    # write sharkfin/research_data/frontier/*.json|csv
-    python -m sharkfin.frontier_build surface    # snapshot SPY's option chain and fit Merton to it
+    python -m research.frontier_build data       # prices + weekly Merton jump fits -> .lab4/
+    python -m research.frontier_build evolve     # re-run the NEAT runs the page replays (a few minutes each)
+    python -m research.frontier_build publish    # write sharkfin/research_data/frontier/*.json|csv
+    python -m research.frontier_build surface    # snapshot SPY's option chain and fit Merton to it
 
 Everything the page shows is either written here (frozen research results) or computed live from prices with
 the frozen rules in ``sharkfin/frontier.py``. Nothing here is tuned on data after the Nov 13 2026 holdout end.
@@ -22,14 +22,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import jump_lab as jl
-from . import neat_core as nc
-from . import neuro_lab as nl
+from research import jump_lab as jl
+from research import neat_core as nc
+from research import neuro_lab as nl
 
 # The pickles read and written here are only ever files this script wrote itself into the gitignored .lab4/ folder.
 
 LAB = nl.LAB
-OUT = Path(__file__).parent / "research_data" / "frontier"
+OUT = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "frontier"
 EXTRA = ["^VIX", "^VIX3M", "^SKEW"]
 RUNS = [("A", s, False, False) for s in (1, 2, 3)] + [("A", 1, True, False)] + \
        [("A", s, False, True) for s in (1, 2, 3)] + [("A", 1, True, True), ("A", 2, True, True)]

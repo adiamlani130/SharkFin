@@ -2,7 +2,7 @@
 
 29 short-term strategies on the Nasdaq-100 (19 swing, 10 day trades) were graded with SharkFin's walk-forward
 engine: settings picked on 3 trailing years, then run untouched on the next year, sliding forward. Every number
-below is from those unseen test years only. Code: `sharkfin/nq_lab.py`. Leak tests: `tests/test_nq_lab.py`.
+below is from those unseen test years only. Code: `research/nq_lab.py`. Leak tests: `tests/test_nq_lab.py`.
 Full table: `docs/nq_lab/results.csv`.
 
 **Bottom line.** Nothing beat simply holding NQ on raw return. Three swing strategies beat it on risk:
@@ -122,10 +122,10 @@ regime and $5 strike magnet strategies) did poorly out of sample.
 ## Rerun
 
 ```
-python -m sharkfin.nq_lab fetch DATA_DIR                # Yahoo daily + Alpaca 5-minute bars
+python -m research.nq_lab fetch DATA_DIR                # Yahoo daily + Alpaca 5-minute bars
 # save https://squeezemetrics.com/monitor/static/DIX.csv as DATA_DIR/DIX.csv
-python -m sharkfin.nq_lab DATA_DIR OUT_DIR              # writes results.csv and returns.csv
-python -m sharkfin.nq_regimes DATA_DIR OUT_DIR          # routers, gates and level maps (part 2)
+python -m research.nq_lab DATA_DIR OUT_DIR              # writes results.csv and returns.csv
+python -m research.nq_regimes DATA_DIR OUT_DIR          # routers, gates and level maps (part 2)
 ```
 
 # Part 2: GEX and VIX as a daily playbook
@@ -134,7 +134,7 @@ python -m sharkfin.nq_regimes DATA_DIR OUT_DIR          # routers, gates and lev
 beat simply running the strategies. The routers and gates mostly sat out good days. One rule worked out of
 sample: **buy NQ at the open and sell at 15:55 only after a fearful close**, meaning VIX high and GEX low. It
 earned a 0.83 Sharpe and +7.7% a year over cash, in the market 9% of the time, with a -9% worst drop.
-Code: `sharkfin/nq_regimes.py`. Tables: `docs/nq_lab/regime_results.csv` and `docs/nq_lab/levels_*.csv`.
+Code: `research/nq_regimes.py`. Tables: `docs/nq_lab/regime_results.csv` and `docs/nq_lab/levels_*.csv`.
 
 ## What was tested
 
@@ -220,7 +220,7 @@ history is split in two halves to see whether the pattern held:
 
 # Part 3: three GEX setups (call-wall fade, negative-gamma breakout, OpEx fly/condor)
 
-Code: `sharkfin/nq_gex_plays.py`. Rerun with `python -m sharkfin.nq_gex_plays DATA_DIR OUT_DIR`. Same walk-forward
+Code: `research/nq_gex_plays.py`. Rerun with `python -m research.nq_gex_plays DATA_DIR OUT_DIR`. Same walk-forward
 grading and leak rules as Parts 1 and 2 (out-of-sample years about 2019-04 to 2026-10, decisions only from
 finished bars, flat by 15:55, GEX from the prior session).
 

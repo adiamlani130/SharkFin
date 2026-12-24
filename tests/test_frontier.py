@@ -2,9 +2,9 @@
 import numpy as np
 import pandas as pd
 
-from sharkfin import frontier as fl
-from sharkfin import jump_lab as jl
-from sharkfin import neat_core as nc
+from research import frontier as fl
+from research import jump_lab as jl
+from research import neat_core as nc
 
 
 def test_vectorised_merton_matches_the_research_pricer():

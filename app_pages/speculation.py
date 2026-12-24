@@ -16,8 +16,12 @@ TONE_COLOR = {"pos": ui.GREEN, "info": ui.BLUE, "neu": ui.MUTED, "neg": ui.RED}
 STAGE_COLOR = {k: TONE_COLOR[v[1]] for k, v in sp.STAGES.items()}
 
 
+MINE = [t for t in (sp.user_theme(r) for r in ui.load_list("my_themes") if isinstance(r, dict)) if t]
+ALL = sp.THEMES + MINE
+
+
 def prices() -> pd.DataFrame:  # cached in the data layer (and on disk); a failed download isn't kept for 30 minutes
-    return data.download_prices(tuple(sp.all_tickers() + ["SPY"]), "3y")
+    return data.download_prices(tuple(sp.all_tickers(ALL) + ["SPY"]), "3y")
 
 
 def pct(x, digits=0):
@@ -38,7 +42,7 @@ with st.spinner("Reading the themes' price action…"):
     except Exception:  # noqa: BLE001  (offline or Yahoo down: the research still shows)
         px = pd.DataFrame()
 spy = px["SPY"] if "SPY" in px else None
-plays, themes = sp.radar(px, spy) if not px.empty else (pd.DataFrame(), pd.DataFrame())
+plays, themes = sp.radar(px, spy, ALL) if not px.empty else (pd.DataFrame(), pd.DataFrame())
 theme_stage = dict(zip(themes["key"], themes["stage"])) if len(themes) else {}
 
 # ---------------------------------------------------------------------------
@@ -118,7 +122,7 @@ st.markdown(f"<ol class='sf-steps sf-timeline'>{steps}</ol>", unsafe_allow_html=
 # ---------------------------------------------------------------------------
 st.subheader("The themes")
 order = {s: i for i, s in enumerate(sp.STAGE_ORDER)}
-ranked = sorted(sp.THEMES, key=lambda t: order.get(theme_stage.get(t.key, "Quiet"), 9))
+ranked = sorted(ALL, key=lambda t: order.get(theme_stage.get(t.key, "Quiet"), 9))
 cards = []
 for t in ranked:
     row = themes.set_index("key").loc[t.key] if t.key in theme_stage else None
@@ -134,6 +138,25 @@ for t in ranked:
 st.markdown(f"<div class='sf-themes'>{''.join(cards)}</div>", unsafe_allow_html=True)
 if px.empty:
     st.info("Live prices are unavailable right now, so the radar readings are hidden. The research below still shows.")
+
+with st.expander("Add your own theme", icon=":material/add_circle:"):
+    with st.form("sp-add", clear_on_submit=True, border=False):
+        c = st.columns([2, 3])
+        nm = c[0].text_input("Theme name", placeholder="e.g. Nuclear for data centers")
+        tk = c[1].text_input("Tickers (comma separated, up to 12)", placeholder="e.g. CEG, VST, OKLO, SMR")
+        note = st.text_input("The bottleneck, in a sentence (optional)")
+        if st.form_submit_button("Add theme", type="primary") and nm.strip() and tk.strip():
+            rows = [r for r in ui.load_list("my_themes") if isinstance(r, dict) and r.get("name") != nm.strip()]
+            rows.append({"name": nm.strip(), "tickers": [x.strip().upper() for x in tk.split(",") if x.strip()][:12],
+                         "note": note.strip()})
+            ui.save_list("my_themes", rows)
+            st.rerun()
+    if MINE:
+        drop = st.multiselect("Remove", [t.name for t in MINE], key="sp-drop")
+        if drop and st.button("Remove selected", key="sp-drop-go"):
+            ui.save_list("my_themes", [r for r in ui.load_list("my_themes") if r.get("name") not in drop])
+            st.rerun()
+    st.caption("Your themes get the same radar reading from their stocks' prices. They're saved with your account.")
 
 # ---------------------------------------------------------------------------
 # One theme in depth

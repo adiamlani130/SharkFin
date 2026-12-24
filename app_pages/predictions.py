@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, drivers, forecasting, sentiment, ui
+from sharkfin import events, forecast_log, data, drivers, forecasting, sentiment, ui
 from sharkfin import indicators as ind
 from sharkfin import valuation
 from sharkfin.explain import tip
@@ -37,8 +37,22 @@ def run_forecast(symbol: str, horizon: int, n_origins: int):
         return None, None
     hist = hist.iloc[-2520:]
     earn = data.earnings_history(symbol)
-    return forecasting.ensemble_forecast(hist, symbol, horizon=horizon, n_origins=n_origins,
-                                         earnings=earn if isinstance(earn, pd.DataFrame) else None), hist
+    earn = earn if isinstance(earn, pd.DataFrame) else None
+    _, upcoming = forecasting.report_days(earn, hist.index)
+    steps = forecasting.event_steps(hist.index[-1], upcoming, horizon)
+    straddle = data.straddle_move(symbol, str(upcoming[0].date())) if steps else {}
+    extra, fda = [], []
+    for d in events.pdufa_dates(data.news(symbol, symbol) or [], hist.index[-1]):
+        k = forecasting.event_steps(hist.index[-1], [d], horizon)
+        jumps = events.fda_jumps(float((data.info(symbol) or {}).get("marketCap") or np.nan), 4000)
+        if k and jumps is not None:
+            extra.append((k[0], jumps))
+            fda.append(str(d.date()))
+    res_ = forecasting.ensemble_forecast(hist, symbol, horizon=horizon, n_origins=n_origins, earnings=earn,
+                                         straddle=straddle, extra_events=extra)
+    res_.fda_dates = fda
+    res_.next_report = str(upcoming[0].date()) if steps else None
+    return res_, hist
 
 
 with st.spinner(f"Loading {sym}…"):
@@ -92,15 +106,40 @@ fig.update_layout(title=dict(text=f"{sym}: where the price could be in {horizon_
                   hovermode="x unified", yaxis_tickprefix="$")
 ui.plotly(fig, 460)
 n_rep = len(res.report_steps)
+sz = getattr(res, "event_sizes", {}) or {}
+opt = sz.get("options", np.nan)
+size_txt = (f" Options are pricing a typical report-day move of about {opt:.1%} (past reports: "
+            f"{sz.get('drawn', np.nan):.1%}), so the moves are drawn from the stock's own last 12 report days, scaled to "
+            "the options' size." if np.isfinite(opt) else
+            " Each adds a move drawn from the stock's own last 12 report days (no usable option prices).")
 rep = ("" if not n_rep else
-       " The earnings report due in this window is built in: it adds a move drawn from the stock's own last 12 report days."
-       if n_rep == 1 else
-       f" The {n_rep} earnings reports due in this window are built in: each adds a move drawn from the stock's own last "
-       "12 report days.")
+       " The earnings report due in this window is built in." + size_txt if n_rep == 1 else
+       f" The {n_rep} earnings reports due in this window are built in." + size_txt)
 st.caption("The shaded bands hold half, 8 in 10 and 9 in 10 of the simulated outcomes." + rep + " Price models can't "
            "see news coming, so read the drivers below with them.", help=tip("fan_chart"))
 if res.drift_note:
     st.caption(res.drift_note)
+forecast_log.record(sym, H, res, getattr(res, "next_report", None))
+
+# ---- Catalysts besides earnings ------------------------------------------------------------------
+fda_d = getattr(res, "fda_dates", [])
+if fda_d:
+    fm = events.fda_move(ui.num(inf.get("marketCap")))
+    st.caption(f"An FDA decision is expected on {', '.join(fda_d)} and is built into the range: in SharkFin's study of "
+               f"{fm.get('n', 0)} decisions for companies this size, {fm.get('p_approve', 0):.0%} were approvals (average "
+               f"3-day move {fm.get('approve', 0):+.0%}) and the rest rejections ({fm.get('reject', 0):+.0%}).")
+cat_news = events.recent(data.news(sym, sym) or [])
+if cat_news:
+    lr_ = np.log(hist["Close"]).diff().dropna()
+    rd_, _ = forecasting.report_days(data.earnings_history(sym) if isinstance(data.earnings_history(sym), pd.DataFrame)
+                                     else None, hist.index)
+    nd = events.news_day_size(lr_, rd_)
+    with st.expander(f"Other catalysts in the news ({len(cat_news)})", icon=":material/bolt:"):
+        for a in cat_news[:8]:
+            st.markdown(f"{ui.pill(a['kind'], 'neu')} [{ui.h(a['title'])}]({a['link']})", unsafe_allow_html=True)
+        st.caption((f"{sym}'s big news days (outside earnings) have moved it about {nd:.1%}. " if np.isfinite(nd) else "")
+                   + "Launches, contracts, patents and deals aren't on any free calendar, and studies find small average "
+                     "reactions (under 1-2%) with a wide spread, so they aren't added to the range above.")
 
 # ---- What moves it over this timeframe ------------------------------------------------------------------
 
@@ -211,5 +250,27 @@ with st.expander("How the forecast was made"):
     st.caption("Chart readings are context, not drivers: in SharkFin's 2006-26 test of S&P 500 stocks, no price "
                "pattern (momentum, the 200-day, the 52-week high, last month's move) sorted the next week to year "
                "by more than a rank correlation of 0.05.")
+
+with st.expander("How past forecasts turned out", icon=":material/fact_check:"):
+    past = forecast_log.graded()
+    sm = forecast_log.summary(past)
+    if not sm:
+        st.caption("Every forecast shown here is saved (once a day per stock and timeframe) and graded when its date "
+                   "arrives. Nothing has come due yet.")
+    else:
+        ui.metrics([
+            {"label": "Forecasts graded", "value": f"{sm['n']:,}"},
+            {"label": "Ended inside the 8-in-10 range", "value": ui.fmt_pct(sm["in_range"], 0),
+             "help": "About 80% means the ranges are the right width."},
+            {"label": "Went the way the odds leaned", "value": ui.fmt_pct(sm["direction"], 0),
+             "help": "Close to 50% is normal: day-to-day direction is mostly unpredictable."},
+        ] + [{"label": f"Report-move error ({lbl})", "value": ui.fmt_pct(sm[f"{k}_err"], 1),
+              "delta": f"{sm[f'{k}_n']} reports", "delta_color": "off", "delta_arrow": "off",
+              "help": "How far the predicted report-day move size was from the real move (lower is better)."}
+             for k, lbl in (("drawn", "past reports"), ("options", "options")) if f"{k}_err" in sm], key="fc_rec")
+        st.dataframe(past.sort_values("Made", ascending=False).head(200), hide_index=True, width="stretch",
+                     column_config={c: st.column_config.NumberColumn(format="$%.2f") for c in ("Start", "Ended")} |
+                     {c: st.column_config.NumberColumn(format="percent") for c in
+                      ("Report move", "Size from past reports", "Size from options")})
 
 ui.disclaimer()

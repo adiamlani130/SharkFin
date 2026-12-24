@@ -27,7 +27,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from sharkfin import nq_lab as lab
+from research import nq_lab as lab
 from sharkfin import walkforward as wf
 
 IV_SCALE = 1.0          # VXN as the option's volatility; the report also runs 0.85

@@ -24,7 +24,8 @@ from pathlib import Path
 import requests
 
 DATA_DIR = Path(".sharkfin")
-USER_LISTS = frozenset({"portfolio", "watchlist", "my_swing_strategy", "swing_choice", "alerts", "alert_state"})
+USER_LISTS = frozenset({"portfolio", "watchlist", "my_swing_strategy", "swing_choice", "alerts", "alert_state",
+                        "my_themes"})
 TABLE = "sharkfin_user_data"
 TIMEOUT = 8
 
@@ -75,6 +76,25 @@ def _section(name: str) -> dict:
 def auth_configured() -> bool:
     a = _section("auth")
     return bool(a.get("client_id") or any(isinstance(v, dict) and v.get("client_id") for v in a.values()))
+
+
+def creator_emails() -> set[str]:
+    """The owner's sign-in emails, from ``creators`` under [auth] in Streamlit secrets (a list) or SHARKFIN_CREATORS
+    (comma separated). Never stored in the code."""
+    import os
+
+    raw = _section("auth").get("creators") or os.environ.get("SHARKFIN_CREATORS", "")
+    items = raw.split(",") if isinstance(raw, str) else list(raw)
+    return {str(x).strip().lower() for x in items if str(x).strip()}
+
+
+def is_creator(who: Identity | None = None) -> bool:
+    """Whether the signed-in visitor is SharkFin's creator (unlocks the creator tools). Locally, with sign-in not set
+    up, the person running the app is the creator."""
+    who = who or identity()
+    if who.mode == "local":
+        return True
+    return who.signed_in and bool(who.email) and who.email.lower() in creator_emails()
 
 
 def supabase_config() -> tuple[str, str] | None:
@@ -230,3 +250,32 @@ create table if not exists public.{TABLE} (
 alter table public.{TABLE} enable row level security;
 grant select, insert, update on public.{TABLE} to service_role;
 """
+
+
+# ---------------------------------------------------------------------------
+# App-wide records shared by every visitor (Shark list history, saved heavy results)
+# ---------------------------------------------------------------------------
+
+APP_ID = "_sharkfin_app"
+
+
+def app_load(name: str) -> list:
+    """An app-wide list: in Supabase when it's set up (survives restarts and redeploys), else a local file.
+    Returns [] when it can't be read."""
+    try:
+        if supabase_config():
+            return _cloud_read(name, APP_ID)
+        return _read_file(DATA_DIR / "app" / f"{name}.json")
+    except Exception:
+        return []
+
+
+def app_save(name: str, rows: list) -> bool:
+    try:
+        if supabase_config():
+            _cloud_write(name, APP_ID, rows)
+        else:
+            _write_file(DATA_DIR / "app" / f"{name}.json", rows)
+        return True
+    except Exception:
+        return False

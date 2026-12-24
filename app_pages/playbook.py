@@ -19,7 +19,7 @@ START = 10_000
 LD, BR = pb.LD, pb.BR
 BOTH = "Using both"
 VIEWS = [LD, BR, BOTH]
-SPY, QQQ = "S&P 500 (SPY)", "Nasdaq-100 (QQQ)"
+SPY, QQQ, EW = "S&P 500 (SPY)", "Nasdaq-100 (QQQ)", pb.EW
 LAB = Path(pb.__file__).with_name("research_data") / "growth_lab"
 TAGS = {LD: "Swing · about 5 days", BR: "Trend · about 3 months"}
 BLURB = {
@@ -42,7 +42,7 @@ def lab_table(name: str) -> pd.DataFrame:
 
 
 d = research((pb.DATA.stat().st_mtime_ns, pb.DATA.stat().st_size, tuple(pb.COLUMNS.values())))
-series = {k: pb.sleeve(d, k) for k in (LD, BR, SPY, QQQ)}
+series = {k: pb.sleeve(d, k) for k in (LD, BR, SPY, QQQ, EW)}
 
 
 def pct(x, digits=1, sign=False):
@@ -125,7 +125,7 @@ def research_charts(names: list[str], key: str, since: str = pb.GRADE[0]):
     g = pb.growth({k: series[k] for k in names}, since)
     fig = go.Figure()
     for k in names:
-        bench = k in (SPY, QQQ)
+        bench = k in (SPY, QQQ, EW)
         fig.add_scatter(x=g.index, y=g[k], name=k, line=dict(color=pb.COLORS.get(k, ui.MUTED), width=1.4 if bench else 2.2,
                                                                 dash="dot" if bench else None))
     fig.update_layout(title=f"What ${START:,} became (research backtest, from {pd.Timestamp(since):%b %Y})",
@@ -213,7 +213,7 @@ def dive_zone_view():
                   f"{abs(f['nov2026']):.0%} (SPY {pb.FACTS[SPY]['nov2026']:+.1%}) buying chip and software leaders "
                   f"that kept falling. No stop loss, so one trade can lose 20%. With fills 0.25% worse: {f['stress']}. "
                   "<b>Plan on 15-25% a year</b>, with drops of 20%+.", "sell")
-    research_charts([LD, SPY, QQQ], "ld")
+    research_charts([LD, SPY, QQQ, EW], "ld")
 
     st.subheader("Today's signals", help="Every S&P 500 stock checked against the rules at the last close.")
     if ui.result_button("Scan the S&P 500 now", "pb_ld_scan", live.leader_dip_today, type="primary"):
@@ -405,6 +405,18 @@ def br_signals(now: pd.DataFrame):
                    "If you hold one of these from a Breakout Rider signal, it sells at the next open.")
 
 
+# Dec 2026 test, same rules and costs; buys and sells only count on the review day. Trades per year in brackets.
+PASSIVE = pd.DataFrame([
+    {"Strategy": "Dive Zone, daily (now, 71 trades a year)", "2006-21 a year": 0.172, "2021-26 a year": 0.282, "Worst drop 2021-26": -0.21},
+    {"Strategy": "Dive Zone, weekly (22)", "2006-21 a year": 0.101, "2021-26 a year": 0.098, "Worst drop 2021-26": -0.20},
+    {"Strategy": "Dive Zone, monthly (6)", "2006-21 a year": 0.096, "2021-26 a year": 0.086, "Worst drop 2021-26": -0.19},
+    {"Strategy": "Breakout Rider, daily (now, 29)", "2006-21 a year": 0.148, "2021-26 a year": 0.279, "Worst drop 2021-26": -0.31},
+    {"Strategy": "Breakout Rider, weekly (18)", "2006-21 a year": 0.102, "2021-26 a year": 0.194, "Worst drop 2021-26": -0.34},
+    {"Strategy": "Breakout Rider, monthly (5)", "2006-21 a year": 0.028, "2021-26 a year": 0.086, "Worst drop 2021-26": -0.19},
+    {"Strategy": "S&P 500 (SPY), for comparison", "2006-21 a year": np.nan, "2021-26 a year": 0.120, "Worst drop 2021-26": -0.245},
+])
+
+
 # ---- Using both -------------------------------------------------------------
 def both_view():
     f = pb.FACTS["Both (70 / 30)"]
@@ -414,9 +426,9 @@ def both_view():
                   f"Since Oct 2021 this mix made <b>{f['return']:.1%} a year</b> with a Sharpe of "
                   f"{f['sharpe']:.2f} and a worst drop of {abs(f['worst']):.0%} ({f['y2022']:+.1%} in 2022): smoother "
                   f"than either alone, because the two only move together about half the time (correlation 0.52). "
-                  "On 2006-21 data the best mix was 80-90% Dive Zone, with 70 / 30 nearly as good; the extra "
-                  "Breakout Rider is a growth tilt for catching the "
-                  "next AI-style wave, more than the older data asked for.", "")
+                  "Every split from 0 to 100% Dive Zone was tested, counting the last 3 years double: 70-80% Dive "
+                  "Zone came out best (within a few tenths of a point of each other), so 70 / 30 keeps the larger "
+                  "tech tilt. The last 3 years alone favored 40%, but by under one point a year.", "")
     with b:
         steps_card("Running it", [
             "<b>After the close:</b> scan both strategies on this page and note each signal's limit price.",
@@ -425,18 +437,38 @@ def both_view():
             "<b>Exits:</b> sell at the open anything whose exit fired at the close.",
             "<b>Monthly:</b> move money between the two to get back to 70 / 30.",
         ])
-    names = ["Both (70 / 30)", LD, BR, SPY, QQQ]
-    ser = {"Both (70 / 30)": pb.mix(d, pb.WEIGHTS), LD: series[LD], BR: series[BR], SPY: series[SPY], QQQ: series[QQQ]}
+    names = ["Both (70 / 30)", LD, BR, SPY, QQQ, EW]
+    ser = {"Both (70 / 30)": pb.mix(d, pb.WEIGHTS), LD: series[LD], BR: series[BR], SPY: series[SPY], QQQ: series[QQQ],
+           EW: series[EW]}
     g = pb.growth(ser, pb.GRADE[0])
     fig = go.Figure()
     for k in names:
-        bench = k in (SPY, QQQ)
+        bench = k in (SPY, QQQ, EW)
         fig.add_scatter(x=g.index, y=g[k], name=k, line=dict(color=pb.COLORS.get(k, ui.MUTED),
                                                              width=3 if k == names[0] else 1.3 if bench else 1.6,
                                                              dash="dot" if bench else None))
     fig.update_layout(title=f"What ${START:,} became since Oct 2021", yaxis_tickprefix="$", yaxis_type="log",
                       hovermode="x unified")
     ui.plotly(fig, 380, key="pb_both_g")
+
+    with st.expander("Yearly health check", icon=":material/monitor_heart:"):
+        hc = pb.health(d)
+        st.dataframe(hc, hide_index=True, width="stretch", column_config={
+            c: st.column_config.NumberColumn(format="percent") for c in ("Last 12 months", "SPY, last 12 months",
+                                                                          "Percentile vs 2006-21")})
+        st.caption("The settings stay frozen. Once a year each strategy's last 12 months is compared with its own "
+                   "12-month returns before 2021: a year worse than 9 in 10 of those means re-test the rules on fresh "
+                   "data, never re-tune them to fit the bad year.")
+    with st.expander("Less active: checking once a week instead of every day", icon=":material/event_repeat:"):
+        st.dataframe(PASSIVE, hide_index=True, width="stretch", column_config={
+            c: st.column_config.NumberColumn(format="percent") for c in ("2006-21 a year", "2021-26 a year",
+                                                                          "Worst drop 2021-26")})
+        st.caption("Same rules with fixed settings (so the daily rows differ slightly from the headline numbers, which "
+                   "re-tune each year), but buys and sells only count at the Friday close (or the last close of the month); "
+                   "profit targets and time limits still work as resting orders. Dive Zone buys short dips that "
+                   "recover within days, so a weekly check misses most of them and it falls to SPY-like returns. "
+                   "Breakout Rider holds for weeks and keeps most of its edge weekly. The low-effort plan: Breakout "
+                   "Rider checked every Friday, or both run daily through limit orders placed once each evening.")
 
     c1, c2 = st.columns([3, 2])
     with c1:

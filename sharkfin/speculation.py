@@ -11,6 +11,7 @@ strategies: none of this has the walk-forward record SharkFin's swing strategies
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -276,9 +277,21 @@ RUN_12M = 0.60       # up more than this over a year counts as a run
 NEAR_HIGH = 0.15     # within this of the 52-week high
 
 
-def all_tickers() -> list[str]:
+def user_theme(row: dict) -> Theme | None:
+    """A theme you added (saved as {"name", "tickers", "note"}): its stocks get the same radar reading."""
+    tick = [str(x).strip().upper() for x in (row.get("tickers") or []) if str(x).strip()]
+    name = str(row.get("name") or "").strip()
+    if not (name and tick):
+        return None
+    note = str(row.get("note") or "")
+    return Theme("my-" + re.sub(r"[^a-z0-9]+", "-", name.lower()), name, note or "Your own theme.",
+                 note or "Your own theme: add a note on the bottleneck when you save it.", [], [], [], "Yours",
+                 [Play(t_, t_, SPEC, "Added by you.") for t_ in tick[:12]])
+
+
+def all_tickers(themes: list | None = None) -> list[str]:
     out = []
-    for t in THEMES:
+    for t in themes or THEMES:
         out += [p.ticker for p in t.plays]
     return list(dict.fromkeys(out + list(CASE_STUDY)))
 
@@ -335,10 +348,11 @@ def stage_history(close: pd.Series, bench: pd.Series | None = None, step: int = 
     return pd.Series(out, dtype=object)
 
 
-def radar(close: pd.DataFrame, bench: pd.Series | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def radar(close: pd.DataFrame, bench: pd.Series | None = None,
+          themes: list | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Per-play readings and per-theme readings (an equal-weight basket of each theme's plays)."""
     rows, trows = [], []
-    for t in THEMES:
+    for t in themes or THEMES:
         syms = [p.ticker for p in t.plays if p.ticker in close and close[p.ticker].dropna().size >= 60]
         for p in t.plays:
             s = stats(close[p.ticker], bench) if p.ticker in syms else {}

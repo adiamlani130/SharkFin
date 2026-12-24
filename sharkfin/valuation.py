@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from scipy import optimize
@@ -148,12 +150,13 @@ class DCFResult:
 
 
 def dcf(fcf0: float, growth: float, wacc_: float, terminal_growth: float, net_debt: float,
-        shares: float, high_growth_years: int = 5, fade_years: int = 5) -> DCFResult:
+        shares: float, high_growth_years: int = 5, fade_years: int = 5, exit_multiple: float = np.nan) -> DCFResult:
     """Three-stage FCFF DCF.
 
     Stage 1: ``growth`` for ``high_growth_years``; stage 2: linear fade to
-    ``terminal_growth`` over ``fade_years``; stage 3: Gordon growth terminal
-    value. Uses the mid-year discounting convention.
+    ``terminal_growth`` over ``fade_years``; stage 3: the terminal value, Gordon growth or, when ``exit_multiple``
+    (enterprise value / free cash flow) is given, the average of Gordon growth and that multiple of the last
+    year's cash flow. Uses the mid-year discounting convention.
     """
     if wacc_ <= terminal_growth:
         raise ValueError("WACC must exceed terminal growth.")
@@ -169,6 +172,8 @@ def dcf(fcf0: float, growth: float, wacc_: float, terminal_growth: float, net_de
     df = (1 + wacc_) ** -t
     pv_explicit = float((fcf * df).sum())
     tv = fcf[-1] * (1 + terminal_growth) / (wacc_ - terminal_growth)
+    if np.isfinite(exit_multiple) and exit_multiple > 0:
+        tv = (tv + fcf[-1] * exit_multiple) / 2
     # Mid-year convention applies to the terminal cash flows too.
     pv_tv = float(tv * (1 + wacc_) ** -(n - 0.5))
     ev = pv_explicit + pv_tv
@@ -179,6 +184,40 @@ def dcf(fcf0: float, growth: float, wacc_: float, terminal_growth: float, net_de
         fcf_path=fcf, growth_path=g, discount_factors=df,
         implied_exit_multiple=float(tv / fcf[-1]) if fcf[-1] else np.nan,
     )
+
+
+SCENARIOS = {"Bear": 0.25, "Base": 0.5, "Bull": 0.25}
+_EXIT = Path(__file__).with_name("research_data") / "sector_exit_multiples.csv"
+
+
+def exit_multiple(sector: str | None) -> float:
+    """The sector's typical enterprise value / free cash flow, 2010-26 median of S&P 500 members (from SEC filings),
+    held between 8x and 30x. Used for the value after year 10, so it is a long-run multiple, not today's."""
+    try:
+        from .ratings import to_gics
+
+        m = pd.read_csv(_EXIT, index_col=0)["ev_fcf"]
+        return float(m.get(to_gics(sector), m.median()))
+    except Exception:
+        return np.nan
+
+
+def scenario_inputs(growth: float, wacc_: float, terminal_growth: float, exit_x: float) -> dict:
+    """Bear / base / bull assumptions: growth halved (or 5 points lower if negative) and 1 point more discount and a
+    20% lower exit multiple; base as given; bull growth 1.5x (or 5 points higher, at most 45%), 1 point less discount
+    (never within a point of the terminal growth) and a 20% higher exit multiple."""
+    bear_g = growth * 0.5 if growth > 0 else growth - 0.05
+    bull_g = min(growth * 1.5 if growth > 0 else growth + 0.05, 0.45)
+    return {"Bear": (bear_g, wacc_ + 0.01, exit_x * 0.8), "Base": (growth, wacc_, exit_x),
+            "Bull": (bull_g, max(wacc_ - 0.01, terminal_growth + 0.01), exit_x * 1.2)}
+
+
+def dcf_scenarios(fcf0, growth, wacc_, terminal_growth, net_debt, shares, high_growth_years=5, exit_x=np.nan) -> dict:
+    """{scenario: DCFResult} plus "Weighted": the 25/50/25 probability-weighted value per share."""
+    out = {k: dcf(fcf0, g, w, terminal_growth, net_debt, shares, high_growth_years, 5, x)
+           for k, (g, w, x) in scenario_inputs(growth, wacc_, terminal_growth, exit_x).items()}
+    out["Weighted"] = float(sum(SCENARIOS[k] * out[k].value_per_share for k in SCENARIOS))
+    return out
 
 
 def sensitivity_grid(fcf0, growth, wacc_, terminal_growth, net_debt, shares,
@@ -199,13 +238,13 @@ def sensitivity_grid(fcf0, growth, wacc_, terminal_growth, net_debt, shares,
 
 
 def reverse_dcf(price: float, fcf0: float, wacc_: float, terminal_growth: float, net_debt: float,
-                shares: float) -> float:
+                shares: float, exit_x: float = np.nan) -> float:
     """Stage-1 growth rate the market price implies (market-implied expectations)."""
     if fcf0 <= 0:
         return np.nan
 
     def f(g):
-        return dcf(fcf0, g, wacc_, terminal_growth, net_debt, shares).value_per_share - price
+        return dcf(fcf0, g, wacc_, terminal_growth, net_debt, shares, exit_multiple=exit_x).value_per_share - price
 
     try:
         lo, hi = -0.5, 1.5
@@ -218,7 +257,7 @@ def reverse_dcf(price: float, fcf0: float, wacc_: float, terminal_growth: float,
 
 def monte_carlo_dcf(fcf0, growth, wacc_, terminal_growth, net_debt, shares, n: int = 5000,
                     growth_sd: float = 0.04, wacc_sd: float = 0.01, tg_sd: float = 0.005,
-                    fcf_sd: float = 0.10, seed: int = 3) -> np.ndarray:
+                    fcf_sd: float = 0.10, seed: int = 3, exit_x: float = np.nan) -> np.ndarray:
     """Distribution of per-share value under parameter uncertainty (vectorised)."""
     rng = np.random.default_rng(seed)
     g = rng.normal(growth, growth_sd, n)
@@ -234,7 +273,10 @@ def monte_carlo_dcf(fcf0, growth, wacc_, terminal_growth, net_debt, shares, n: i
     fcf = f0[:, None] * np.cumprod(1 + gpath, axis=1)
     t = np.arange(1, years + 1) - 0.5
     pv = (fcf * (1 + w[:, None]) ** -t).sum(axis=1)
-    tv = fcf[:, -1] * (1 + tg) / (w - tg) * (1 + w) ** -(years - 0.5)
+    tv = fcf[:, -1] * (1 + tg) / (w - tg)
+    if np.isfinite(exit_x) and exit_x > 0:
+        tv = (tv + fcf[:, -1] * exit_x * np.exp(rng.normal(0, 0.2, n))) / 2
+    tv = tv * (1 + w) ** -(years - 0.5)
     return (pv + tv - net_debt) / shares
 
 
@@ -446,8 +488,8 @@ def quality_metrics(fin: Financials, market_cap: float = np.nan) -> dict:
 # "significantly undervalued", in 2026 a third "significantly overvalued". So verdicts are relative to the market.
 PCT_GRID = np.arange(0, 101, 5)
 UPSIDE_QUANTILES = {
-    "DCF": [-0.95, -0.79, -0.67, -0.58, -0.49, -0.4, -0.32, -0.24, -0.15, -0.05, 0.06, 0.19, 0.32, 0.5, 0.73, 1.04,
-            1.43, 2.12, 3.19, 5.29, 20.0],
+    "DCF": [-0.95, -0.76, -0.62, -0.53, -0.42, -0.33, -0.24, -0.16, -0.06, 0.05, 0.16, 0.29, 0.43, 0.62, 0.86, 1.18,
+            1.63, 2.31, 3.4, 5.64, 20.0],  # the 25/50/25 bear/base/bull value with the averaged terminal value
     "Peer multiples": [-0.95, -0.7, -0.56, -0.47, -0.4, -0.33, -0.27, -0.2, -0.14, -0.07, -0.01, 0.06, 0.14, 0.22,
                        0.32, 0.45, 0.61, 0.84, 1.15, 1.76, 16.0],
     "Analyst targets": [-0.33, -0.0, 0.03, 0.05, 0.07, 0.08, 0.09, 0.11, 0.12, 0.13, 0.14, 0.16, 0.17, 0.19, 0.22,

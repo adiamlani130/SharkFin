@@ -12,17 +12,17 @@ from sharkfin import builder, data, day_night, factors, leader_dip, swing_engine
 from tests import fakes
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = [p for d in ("sharkfin", "app_pages") for p in (ROOT / d).rglob("*.py")] + [ROOT / "main.py"]
+SOURCES = [p for d in ("sharkfin", "app_pages", "research") for p in (ROOT / d).rglob("*.py")] + [ROOT / "main.py"]
 
 # Every negative shift reads a later row. Each allowed one books a trade's realized outcome, never a decision.
 ALLOWED_NEGATIVE_SHIFTS = {
     "sharkfin/day_night.py": 3,     # night leg: next session's open and date (the trade's exit), next row's date
     "sharkfin/forecasting.py": 1,   # training target, purged so it ends before the forecast origin
-    "sharkfin/edge_lab.py": 2,      # ranking IC: the next 1 and 3 months' returns being graded
-    "sharkfin/growth_lab.py": 2,    # fear studies: the next session's open as the fill price / holding return
-    "sharkfin/catalyst_lab.py": 1,  # _forward: a signal's later return, used only to grade it
-    "sharkfin/neuro_lab.py": 4,     # fitness targets: next opens a position is filled at and exits at
-    "sharkfin/frontier.py": 3,      # forward paper record: the next open/close a frozen signal is filled at
+    "research/edge_lab.py": 2,      # ranking IC: the next 1 and 3 months' returns being graded
+    "research/growth_lab.py": 2,    # fear studies: the next session's open as the fill price / holding return
+    "research/catalyst_lab.py": 1,  # _forward: a signal's later return, used only to grade it
+    "research/neuro_lab.py": 4,     # fitness targets: next opens a position is filled at and exits at
+    "research/frontier.py": 3,      # forward paper record: the next open/close a frozen signal is filled at
     "sharkfin/vault.py": 2,         # broken-feed check: a 25%+ day that snaps straight back the next day (data cleaning)
 }
 

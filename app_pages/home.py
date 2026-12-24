@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, live, market_today as mt, sentiment, ui
+from sharkfin import data, live, market_today as mt, mystrategy, sentiment, threat, ui
 
 status, ny = data.market_status()
 ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
@@ -68,6 +68,11 @@ def today_view():
     color = {"pos": ui.GREEN, "neg": ui.RED}.get(today["tone"], ui.BLUE)
     trend = spx.iloc[-1] / spx.rolling(200).mean().iloc[-1] - 1 if len(spx) > 200 else np.nan
     off_high = spx.iloc[-1] / spx.iloc[-252:].max() - 1 if len(spx) else np.nan
+    fut = {sym: (s.iloc[-1] / s.iloc[-2] - 1 if len(s := px.get(sym, pd.Series(dtype=float)).dropna()) > 1 else np.nan)
+           for sym in live.FUTURES.values()}
+    vx = px.get("^VIX", pd.Series(dtype=float)).dropna()
+    vix_now = float(vx.iloc[-1]) if len(vx) else np.nan
+    vix_chg = float(vx.iloc[-1] - vx.iloc[-2]) if len(vx) > 1 else np.nan
     stats_html = "".join([
         stat("S&P 500 today", ui.fmt_pct(today["move"], 2, True),
              f"{abs(today['z']):.1f}x a normal day" if np.isfinite(today.get("z", np.nan)) else ""),
@@ -78,6 +83,13 @@ def today_view():
         stat("Analysts' upside", ui.fmt_pct(street["upside"], 1, True) if street else "—",
              (f"to targets on the {street['n']} biggest stocks · {street['buy_share']:.0%} rated buy"
               if street and np.isfinite(street.get("buy_share", np.nan)) else "average 12-month target vs price")),
+        stat("S&P futures" + (" (pre-market)" if status != "Open" else ""),
+             ui.fmt_pct(fut.get("ES=F", np.nan), 2, True) if np.isfinite(fut.get("ES=F", np.nan)) else "—",
+             f"Nasdaq futures {ui.fmt_pct(fut['NQ=F'], 2, True)}" if np.isfinite(fut.get("NQ=F", np.nan)) else
+             "since the last settlement"),
+        stat("VIX (fear gauge)", f"{vix_now:.1f}" if np.isfinite(vix_now) else "—",
+             (f"{vix_chg:+.1f} today · " if np.isfinite(vix_chg) else "") +
+             ("high fear" if vix_now >= 25 else "calm" if vix_now < 15 else "normal" if np.isfinite(vix_now) else "")),
     ])
 
     rows = []
@@ -165,20 +177,68 @@ with left:
                 rows.append({"Symbol": s, "Price": ser.iloc[-1], "1D": ser.iloc[-1] / ser.iloc[-2] - 1,
                              "1M": ser.iloc[-1] / ser.iloc[-22] - 1, "Trend": ser.iloc[-40:].tolist()})
         if rows:
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={
+            wdf = pd.DataFrame(rows)
+            nxt = threat.next_earnings(data.infos(tuple(wl)))
+            wdf["Next report"] = [nxt[s].strftime("%b %d") if s in nxt else "" for s in wdf["Symbol"]]
+            sig = live.watch_signals(tuple(wl))
+            wdf["Signal"] = [(sig or {}).get(s, "") for s in wdf["Symbol"]]
+            st.dataframe(wdf, hide_index=True, width="stretch", column_config={
                 "Price": st.column_config.NumberColumn(format="$%.2f"),
                 "1D": st.column_config.NumberColumn(format="percent"),
                 "1M": st.column_config.NumberColumn(format="percent"),
                 "Trend": st.column_config.LineChartColumn("2 months", width="small"),
+                "Signal": st.column_config.TextColumn(help="Today's Dive Zone and Tech Breakout Rider readings at the "
+                                                           "last close: a buy signal, or an exit reading if you hold it."),
             })
+            if sig is None:
+                st.caption("Strategy signals appear here once today's scan of the S&P 500 finishes (about a minute).")
     else:
         st.info("Your watchlist is empty. Add stocks from Research & Valuation or the Portfolio page.")
+    mine = st.session_state.get("my_strategy") or mystrategy.saved(ui.load_list(mystrategy.LIST))
+    held_wl = list(dict.fromkeys(list(wl) + [str(r.get("symbol", "")).upper() for r in st.session_state.portfolio
+                                            if isinstance(r, dict) and r.get("symbol")]))
+    if mine and held_wl:
+        st.session_state.my_strategy = mine
+        rd = mystrategy.readings(mine, tuple(held_wl[:25]))
+        hits = rd[rd["Reading"] != ""]
+        st.markdown("**My strategy today**")
+        if hits.empty:
+            st.caption(f"No buy or sell readings on your {len(rd)} watchlist and portfolio stocks at the last close.")
+        else:
+            st.markdown(" ".join(ui.pill(f"{r.Symbol}: {r.Reading.lower()}", "pos" if r.Reading == "Buy" else "neg")
+                                 for r in hits.itertuples()), unsafe_allow_html=True)
+            st.caption("From the rules you saved in Strategy Lab, at the last close.")
 with right:
     st.subheader("Headlines")
     agg = sentiment.aggregate_sentiment(arts[:40])
     st.markdown(ui.pill(f"Tone: {agg['label']}", ui.tone(agg["score"], 0.1)) +
                 f"<span class='sf-muted'>{agg['positive']} positive · {agg['negative']} negative · {agg['neutral']} neutral "
                 f"in the latest {agg['n']} stories</span>", unsafe_allow_html=True)
+    # Big news on what you own: only for holdings that moved hard today (at least 2.5x their normal day, or 5%), so a
+    # quiet day costs no extra requests.
+    held = sorted({str(r.get("symbol", "")).upper() for r in st.session_state.portfolio if isinstance(r, dict)} - {""})
+    if held:
+        hpx = data.download_prices(tuple(held), period="1y")
+        movers = []
+        for sym in held:
+            ser = hpx[sym].dropna() if sym in hpx else pd.Series(dtype=float)
+            if len(ser) > 60:
+                r = ser.pct_change().dropna()
+                z = r.iloc[-1] / r.iloc[-252:-1].std() if r.iloc[-252:-1].std() > 0 else 0
+                if abs(z) >= 2.5 or abs(r.iloc[-1]) >= 0.05:
+                    movers.append((sym, float(r.iloc[-1])))
+        for sym, mv in sorted(movers, key=lambda x: -abs(x[1]))[:3]:
+            top = sentiment.rank_articles(data.news(sym, symbol=sym)[:30], sym)[:2]
+            st.markdown(ui.pill(f"{sym} {mv:+.1%} today", "pos" if mv > 0 else "neg") +
+                        "<span class='sf-muted'>you hold this · a big move for it</span>", unsafe_allow_html=True)
+            for art in top:
+                ui.news_item(art, show_summary=False)
+        # Big SEC filings (a deal, layoffs, an executive change, a restatement...) on holdings in the last 3 days
+        filings = [f for sym in held[:15] for f in data.important_filings(sym, 3)]
+        for f in filings[:4]:
+            st.markdown(ui.pill(f"{f['title'].split(' ')[0]}: SEC filing", "neu") +
+                        "<span class='sf-muted'>you hold this</span>", unsafe_allow_html=True)
+            ui.news_item(f, show_summary=False)
     for a in arts[:8]:
         ui.news_item(a, show_summary=False)
 

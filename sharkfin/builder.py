@@ -484,3 +484,30 @@ def walk_forward(ohlcv: pd.DataFrame, s: dict, cost_bps: float = 5.0, rf: float 
                             rf, min(1.0, exposure))
     wf["knobs"] = [k[0] for k in ks]
     return wf
+
+
+def luck_test(asset_ret: pd.Series, exposure: float, avg_hold: float, strategy_return: float, rf: float = 0.0,
+              n: int = 500, seed: int = 0) -> float:
+    """Share of random in/out schedules that did at least as well as the strategy.
+
+    Each random schedule holds the same stock over the same days, for about the same share of the time and about
+    the same trade length (in and out spells drawn from geometric distributions with the strategy's means); idle
+    days earn ``rf``. A low share (under 5-10%) means the rules' timing is unlikely to be luck; around 50% means a
+    coin would have done as well."""
+    r = np.log1p(np.asarray(asset_ret.fillna(0.0), dtype=float))
+    T = len(r)
+    if T < 60 or not (0 < exposure < 1) or not np.isfinite(strategy_return):
+        return np.nan
+    hold = max(1.0, float(avg_hold) if np.isfinite(avg_hold) else 20.0)
+    gap = max(1.0, hold * (1 - exposure) / exposure)
+    rng = np.random.default_rng(seed)
+    p_exit, p_enter = 1 / hold, 1 / gap
+    state = np.empty((n, T), dtype=bool)
+    cur = rng.random(n) < exposure
+    flips = rng.random((n, T))
+    for t in range(T):
+        state[:, t] = cur
+        cur = np.where(cur, flips[:, t] >= p_exit, flips[:, t] < p_enter)
+    rf_d = np.log1p(rf / 252)
+    growth = np.where(state, r, rf_d).sum(axis=1)
+    return float(np.mean(growth >= np.log1p(strategy_return)))

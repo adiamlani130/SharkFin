@@ -194,8 +194,7 @@ with tabs[1]:
         rf = data.risk_free_rate()
         s_p, s_b = risk.summary(port, spy, rf), risk.summary(spy, rf=rf)
         st.caption("Current weights applied historically (a 'what if I had held this mix' view).")
-        rows = ["CAGR", "Volatility", "Sharpe", "Sortino", "Max Drawdown", "Beta", "Alpha (ann.)", "VaR 95% (1d)",
-                "CVaR 95% (1d)", "Tracking Error", "Information Ratio"]
+        rows = ["CAGR", "Volatility", "Sharpe", "Max Drawdown", "Beta"]
         tbl = pd.DataFrame({"Portfolio": [s_p.get(k) for k in rows], "S&P 500 (SPY)": [s_b.get(k) for k in rows]}, index=rows)
         l, r = st.columns([1, 2])
         with l:
@@ -212,6 +211,27 @@ with tabs[1]:
                 {"label": "If the S&P 500 falls 10%", "value": ui.fmt_money(-0.10 * s_p.get("Beta", 1) * tv),
                  "help": "What your portfolio would move, based on its beta to the market."},
             ], key="pfr", cols=2)
+        warn = portfolio.exposure_warnings(pos["weight"], infos.get("sector", pd.Series(dtype=object)),
+                                           R.corr() if len(held) > 2 else None, s_p.get("Beta", np.nan))
+        for wmsg in warn:
+            st.warning(wmsg, icon=":material/warning:")
+        st.subheader("Stress test", help="Today's mix replayed through the three big falls of the last 20 years.")
+        long = {s_: data.history(s_, "max")["Close"] for s_ in held}
+        for s_, c_ in long.items():
+            if c_.index.tz is not None:
+                long[s_] = c_.tz_localize(None)
+        spy_l = data.history("SPY", "max")["Close"]
+        spy_l = spy_l.tz_localize(None) if spy_l.index.tz is not None else spy_l
+        betas = pd.Series({s_: risk.summary(R[s_], spy, rf).get("Beta", 1.0) for s_ in held})
+        stt = portfolio.stress_test(w, long, spy_l, betas)
+        if not stt.empty:
+            stt["In dollars today"] = stt["Your mix"] * tv
+            st.dataframe(stt, hide_index=True, width="stretch", column_config={
+                "Your mix": st.column_config.NumberColumn(format="percent"),
+                "S&P 500": st.column_config.NumberColumn(format="percent"),
+                "In dollars today": st.column_config.NumberColumn(format="dollar")})
+            st.caption("Each holding's real return over the fall when it traded then; newer stocks use their beta "
+                       "times the S&P 500's fall.")
         with r:
             eq = pd.DataFrame({"Portfolio": (1 + port).cumprod(), "S&P 500": (1 + spy).cumprod()})
             fig = go.Figure([go.Scatter(x=eq.index, y=eq["Portfolio"], name="Your mix", line=dict(color=ui.GREEN, width=2)),

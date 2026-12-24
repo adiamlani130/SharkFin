@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from sharkfin import breakout_rider as brk
-from sharkfin import edge_lab as el
+from research import edge_lab as el
 
 
 def closes(n=700, k=12, seed=3):

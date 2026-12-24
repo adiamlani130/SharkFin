@@ -61,25 +61,89 @@ def _call_file(key) -> Path:
     return CALL_DIR / code_version() / f"{name}-{hashlib.sha1(repr(key).encode()).hexdigest()[:20]}.pkl"
 
 
+CLOUD_MAX = 3_000_000  # bytes: bigger results stay on this server's disk only
+
+
+def _cloud_sign(blob: bytes) -> str:
+    """HMAC of a cached result with the server's Supabase key, so only this app's own writes are ever unpickled."""
+    import hashlib
+    import hmac
+
+    from . import store
+
+    cfg = store.supabase_config()
+    return hmac.new(cfg[1].encode(), blob, hashlib.sha256).hexdigest() if cfg else ""
+
+
+def _cloud_load(key, max_age: float):
+    """A heavy result saved in Supabase by any server (survives restarts and redeploys), if young enough."""
+    import base64
+    import zlib
+
+    from . import store
+
+    if not store.supabase_config():
+        return None
+    try:
+        rows = store._cloud_read(_call_file(key).stem, store.APP_ID + ":cache:" + code_version())
+        if not rows:
+            return None
+        r = rows[0]
+        if time.time() - float(r["t"]) >= max_age:
+            return None
+        blob = base64.b64decode(r["b"])
+        if not r.get("sig") or r["sig"] != _cloud_sign(blob):
+            return None
+        return float(r["t"]), pickle.loads(zlib.decompress(blob)), False
+    except Exception:
+        return None
+
+
+def _cloud_save(key, saved_at: float, val) -> None:
+    import base64
+    import zlib
+
+    from . import store
+
+    if not store.supabase_config():
+        return
+    try:
+        blob = zlib.compress(pickle.dumps(val, protocol=pickle.HIGHEST_PROTOCOL), 6)
+        if len(blob) > CLOUD_MAX:
+            return
+        store._cloud_write(_call_file(key).stem, store.APP_ID + ":cache:" + code_version(),
+                           [{"t": saved_at, "b": base64.b64encode(blob).decode(), "sig": _cloud_sign(blob)}])
+    except Exception as e:  # pragma: no cover - network
+        log.warning("couldn't save %s to Supabase: %s", key[0], e)
+
+
 def _call_load(key, max_age: float):
-    """The saved ``(saved_at, value, False)`` for ``key`` if it is younger than ``max_age``, else None."""
+    """The saved ``(saved_at, value, False)`` for ``key`` if it is younger than ``max_age``, else None: from this
+    server's disk, else from Supabase (copied to disk)."""
     path = _call_file(key)
     try:
         age = time.time() - path.stat().st_mtime
         if age >= max_age:
             path.unlink(missing_ok=True)
-            return None
+            return _cloud_load(key, max_age)
         with open(path, "rb") as f:
             saved_at, val = pickle.load(f)
         return saved_at, val, False
+    except FileNotFoundError:
+        hit = _cloud_load(key, max_age)
+        if hit:
+            _call_save(key, hit[0], hit[1], cloud=False)
+        return hit
     except Exception:
         return None
 
 
-def _call_save(key, saved_at: float, val) -> None:
+def _call_save(key, saved_at: float, val, cloud: bool = True) -> None:
     import os
     import shutil
 
+    if cloud:  # in the background: a slow Supabase write never holds up the page
+        threading.Thread(target=_cloud_save, args=(key, saved_at, val), daemon=True).start()
     path = _call_file(key)
     try:
         if not path.parent.exists():  # first save for this code version: drop the folders of older versions
@@ -613,6 +677,36 @@ def earnings_history(symbol: str, limit: int = 28) -> pd.DataFrame:
     return pd.DataFrame()
 
 
+@ttl_cache(3600)
+def straddle_move(symbol: str, after: str) -> dict:
+    """What options price in for the first expiry on or after ``after`` (YYYY-MM-DD): the at-the-money straddle
+    (call + put, at the bid/ask midpoint) as a share of the price, i.e. the typical size of the move by expiry.
+    {} when Yahoo has no usable chain."""
+    try:
+        t = _yf().Ticker(symbol)
+        exps = [e for e in (t.options or ()) if e >= after]
+        if not exps:
+            return {}
+        exp = exps[0]
+        ch = t.option_chain(exp)
+        last = history(symbol, "5d")
+        px = float(last["Close"].iloc[-1]) if len(last) else np.nan
+        mid = lambda df: ((df["bid"] + df["ask"]) / 2).where((df["bid"] > 0) & (df["ask"] > 0), df["lastPrice"])
+        calls = ch.calls.assign(m=mid(ch.calls)).set_index("strike")["m"]
+        puts = ch.puts.assign(m=mid(ch.puts)).set_index("strike")["m"]
+        both = pd.concat([calls, puts], axis=1, keys=["c", "p"]).dropna()
+        both = both[(both > 0).all(axis=1)]
+        if both.empty or not px > 0:
+            return {}
+        k = both.index[np.argmin(np.abs(both.index.values - px))]
+        if abs(k / px - 1) > 0.05:
+            return {}
+        return {"expiry": exp, "strike": float(k), "price": px, "move": float((both.at[k, "c"] + both.at[k, "p"]) / px)}
+    except Exception as e:  # pragma: no cover - network
+        log.warning("straddle_move(%s) failed: %s", symbol, e)
+        return {}
+
+
 @ttl_cache(12 * 3600)
 def earnings_histories(symbols: tuple, workers: int = 6) -> dict:
     """Earnings dates for many symbols in parallel: {symbol: DataFrame}."""
@@ -1067,12 +1161,45 @@ SEC_FORM_ITEMS = {
 }
 
 
+IMPORTANT_ITEMS = {"1.01", "1.02", "1.03", "1.05", "2.01", "2.05", "2.06", "3.01", "4.01", "4.02", "5.01", "5.02"}
+
+
+def _secret(name: str) -> str:
+    """A top-level Streamlit secret, or "" outside Streamlit / when unset."""
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get(name, "") or "")
+    except Exception:
+        return ""
+
+
+def important_filings(symbol: str, days: int = 14) -> list[dict]:
+    """Recent 8-Ks that report something big (a material deal, an acquisition, layoffs, an impairment, a restatement,
+    an auditor or executive change, a delisting notice, a cyber incident), shaped like news items."""
+    f = sec_filings(symbol, ("8-K",), 20)
+    if f.empty or "what" not in f:
+        return []
+    cut = pd.Timestamp.now().normalize() - pd.Timedelta(days=days)
+    out = []
+    for _, r in f.iterrows():
+        filed = pd.to_datetime(r.get("filed"), errors="coerce")
+        what = str(r.get("what") or "")
+        items = [i for i in IMPORTANT_ITEMS if i in what or SEC_FORM_ITEMS.get(i, "~") in what]
+        if pd.isna(filed) or filed < cut or not items:
+            continue
+        out.append({"title": f"{symbol} 8-K: {what}", "summary": "", "link": r.get("url"), "publisher": "SEC filing",
+                    "published": filed, "sentiment": 0.0, "filing": True})
+    return out
+
+
 def _sec_get(url: str, timeout: int = 20):
     import os
 
     import requests
 
-    ua = os.environ.get("SEC_USER_AGENT") or "SharkFin research app (github.com/adiamlani130/SharkFin)"
+    ua = os.environ.get("SEC_USER_AGENT") or _secret("SEC_USER_AGENT") or \
+        "SharkFin research app (github.com/adiamlani130/SharkFin)"
     r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=timeout)
     r.raise_for_status()
     return r

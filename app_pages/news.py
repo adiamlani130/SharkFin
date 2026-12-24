@@ -114,11 +114,15 @@ def catalysts_view():
     ins = catalysts.insider_summary(ad.get("insider_transactions"))
     rb = catalysts.revision_balance(ad.get("eps_revisions"))
     bb = catalysts.net_buyback_yield(fin, ui.num(inf.get("marketCap")))
-    vr = catalysts.volume_read(hist) if not hist.empty else {"note": "", "rel_volume_20d": np.nan}
     mkt = data.market_history("2y")
     beat = catalysts.earnings_beat_flag(ad.get("earnings_dates"), hist["Close"] if not hist.empty else pd.Series(dtype=float),
                                         mkt["Close"] if not mkt.empty else None)
 
+    big = data.important_filings(sym, 30)
+    if big:
+        st.markdown("**Important filings (last 30 days)**")
+        for a in big:
+            ui.news_item(a)
     if beat["active"]:
         st.markdown(f"<div class='sf-card buy'>{ui.pill('Big earnings beat', 'pos')}<span class='sf-note'>"
                     f"{ui.h(beat['note'])}</span></div>", unsafe_allow_html=True)
@@ -144,7 +148,7 @@ def catalysts_view():
     ], key="cat")
 
     notes = [(t, n) for t, n in (("Earnings", earn.get("note")), ("Big-beat flag", None if beat["active"] else beat["note"]),
-                                 ("Insiders", ins.get("note")), ("Volume", vr.get("note"))) if n]
+                                 ("Insiders", ins.get("note"))) if n]
     if notes:
         st.markdown("<div class='sf-card'>" + "".join(f"<div class='row'><b>{t}</b> · {ui.h(n)}</div>" for t, n in notes)
                     + "</div>", unsafe_allow_html=True)

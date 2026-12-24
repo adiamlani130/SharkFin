@@ -21,6 +21,13 @@ def test_topics():
     assert not alerts.valid_topic("short") and not alerts.valid_topic("has spaces in it here!!")
 
 
+@pytest.fixture(autouse=True)
+def _no_earnings_lookup(monkeypatch):
+    monkeypatch.setattr(alerts, "upcoming_reports", lambda symbols, days=1: [])
+    monkeypatch.setattr(alerts, "shark_line", lambda seen: None)
+    monkeypatch.setattr(alerts, "latest_shark_month", lambda: None)
+
+
 def test_compose_signals_exits_and_threat(monkeypatch):
     monkeypatch.setattr(alerts, "portfolio_threat", lambda rows: _th("HIGH", 60))
     title, body, prio, level = alerts.compose({"topic": "x"}, [{"symbol": "tsla", "shares": 1}, {"symbol": "MSFT", "shares": 1}],
@@ -61,9 +68,22 @@ def test_run_sends_per_user_and_saves_state(monkeypatch):
     topics = [t for t, _, _ in sent]
     assert topics == ["sharkfin-owner-topic-123", "sharkfin-user-one-topic"]
     assert sent[1][2] == "high" and "LOW -> HIGH" in sent[1][1]
-    assert saved == [("alert_state", [{"level": "HIGH"}], "u1")]
+    assert saved == [("alert_state", [{"level": "HIGH", "shark_month": None}], "u1")]
 
 
 def test_send_refuses_bad_topic(monkeypatch):
     monkeypatch.setattr(alerts.requests, "post", lambda *a, **k: pytest.fail("should not post"))
     assert alerts.send("bad", "t", "b") is False
+
+
+def test_compose_adds_own_strategy_earnings_and_shark(monkeypatch):
+    monkeypatch.setattr(alerts, "portfolio_threat", lambda rows: None)
+    monkeypatch.setattr(alerts, "upcoming_reports", lambda symbols, days=1: ["TSLA (Thu Jan 22)"])
+    monkeypatch.setattr(alerts, "strategy_lines", lambda s, syms: ["Your strategy says buy: " + ", ".join(syms)] if s else [])
+    _, body, _, _ = alerts.compose({"signals": False}, [{"symbol": "TSLA", "shares": 1}], {}, None, ["AMD"],
+                                   {"entry": [1]}, "Shark list for 2027-01: joined AMD")
+    assert "Your strategy says buy: TSLA, AMD" in body
+    assert "Reporting earnings soon: TSLA (Thu Jan 22)" in body and "joined AMD" in body
+    _, body, _, _ = alerts.compose({"signals": False, "mine": False, "earnings": False, "shark": False},
+                                   [{"symbol": "TSLA", "shares": 1}], {}, None, ["AMD"], {"entry": [1]}, "x")
+    assert body == ""

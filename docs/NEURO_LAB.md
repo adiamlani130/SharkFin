@@ -37,7 +37,7 @@ Honest bottom line: **evolution rediscovered things we already know (short-term 
 
 ---
 
-## 1. The NEAT engine (`sharkfin/neat_core.py`)
+## 1. The NEAT engine (`research/neat_core.py`)
 
 NEAT (Stanley & Miikkulainen, 2002) evolves the *wiring* of a neural network as well as its weights. Every new connection gets a global "innovation number", so two parents can be lined up gene by gene. Networks are grouped into species by how different their genes are, and each species shares its fitness. That protects new structure long enough for its weights to be tuned, because a fresh hidden node usually hurts at first.
 
@@ -116,7 +116,7 @@ The noise runs scored similar pick-window "gains". **A bug I caught on the way:*
 
 ---
 
-## 3. Merton jump-diffusion (`sharkfin/jump_lab.py`)
+## 3. Merton jump-diffusion (`research/jump_lab.py`)
 
 ### The maths
 Merton adds random jumps to Black-Scholes. Prices diffuse with volatility σ, and at rate λ a year they jump by a lognormal amount (mean μJ, spread δ). I used **SymPy** to derive the first four cumulants of the log return straight from the cumulant generating function, and compiled them to numpy:
@@ -169,8 +169,8 @@ My reading of why: when volatility is mostly *diffusion* (steady, clustered, gri
 
 ## Code and files
 
-- `sharkfin/neat_core.py`: the NEAT engine (speciation, innovation numbers, crossover, mixed math nodes, vectorised evaluation)
-- `sharkfin/neuro_lab.py`: data, raw-bar features, the three tasks (ETF timing, stock stat-arb, overlay), noise controls, run driver (`python -m sharkfin.neuro_lab A 1 --market`)
-- `sharkfin/jump_lab.py`: SymPy cumulants, MLE fit, Merton pricing, implied vols, surface calibration, rolling jump features
+- `research/neat_core.py`: the NEAT engine (speciation, innovation numbers, crossover, mixed math nodes, vectorised evaluation)
+- `research/neuro_lab.py`: data, raw-bar features, the three tasks (ETF timing, stock stat-arb, overlay), noise controls, run driver (`python -m research.neuro_lab A 1 --market`)
+- `research/jump_lab.py`: SymPy cumulants, MLE fit, Merton pricing, implied vols, surface calibration, rolling jump features
 - `tests/test_neuro_jump_lab.py`: engine and pricing tests. `tests/test_leaks.py` allow-lists the four forward-return lines.
 - Results tables: `/mnt/project-files/neuro-lab/results/` (project files)

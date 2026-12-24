@@ -168,8 +168,8 @@ def test_news_flags_big_beats():
 def test_scanner_ranking_check():
     at = _scanned("Does it work?")
     _ok(at)
-    assert any("2010-21" in str(df.value.columns.tolist()) for df in at.dataframe)
-    assert any("No ranking picked next year's winners" in md.value for md in at.markdown)
+    assert any("It avoids disasters" in md.value for md in at.markdown)
+    assert any("Live record" in md.value for md in at.markdown)
 
 
 def test_playbook_every_view_and_scan():

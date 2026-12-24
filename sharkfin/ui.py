@@ -88,6 +88,14 @@ hr {margin: 1.4rem 0 !important; border-color: var(--sf-line) !important;}
   letter-spacing: -0.018em; margin: 0; padding: 0 !important; line-height: 1.1; color: var(--sf-strong);}
 .sf-head p {color: var(--sf-muted); margin: .5rem 0 0 0; font-size: .93rem; max-width: 760px; line-height: 1.55;}
 @media (max-width: 640px) {.sf-head h1 {font-size: 1.9rem !important;}}
+.sf-tip {position: relative; display: inline-block; cursor: help; color: var(--sf-muted); font-size: .85rem;
+  border-bottom: 1px dotted var(--sf-muted); margin-left: .15rem;}
+.sf-tip .b {visibility: hidden; opacity: 0; position: absolute; z-index: 50; left: 0; top: 1.6rem; width: min(520px, 80vw);
+  padding: .7rem .85rem; border-radius: 10px; background: var(--sf-panel); border: 1px solid var(--sf-line-hover);
+  color: var(--sf-body); font-size: .86rem; line-height: 1.5; box-shadow: 0 14px 34px -14px rgba(var(--sf-shadow-rgb),.45);
+  transition: opacity .15s ease;}
+.sf-tip:hover .b, .sf-tip:focus .b {visibility: visible; opacity: 1;}
+.sf-head .sf-tip {font-size: .9rem; margin-left: 0; margin-top: .45rem;}
 
 /* ---------- sidebar ---------- */
 [data-testid="stSidebarNavLink"] {border-radius: 6px; transition: background .15s ease;}
@@ -209,7 +217,7 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 .sf-today .hd {display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;}
 .sf-today .lb {font-size: 1.35rem; font-weight: 600; color: var(--sf-strong); letter-spacing: -0.01em;}
 .sf-today .tx {color: var(--sf-body); font-size: .92rem; line-height: 1.6; margin-top: 6px;}
-.sf-today .st {display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem 1.4rem; margin-top: 12px;
+.sf-today .st {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem 1.4rem; margin-top: 12px;
   font-variant-numeric: tabular-nums;}
 @container (max-width: 700px) {.sf-today .st {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 .sf-today .st div {border-top: 1px solid var(--sf-line); padding-top: 8px;}
@@ -582,8 +590,17 @@ def missing(v) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def tip(text: str, label: str = "ⓘ What this is") -> str:
+    """Numbers first: an explanation that shows on hover (or keyboard focus) instead of taking up the page."""
+    return f"<span class='sf-tip' tabindex='0'>{label}<span class='b'>{text}</span></span>"
+
+
+def note(text: str, label: str = "ⓘ How to read this"):
+    st.markdown(tip(text, label), unsafe_allow_html=True)
+
+
 def header(title: str, subtitle: str = ""):
-    sub = f"<p>{subtitle}</p>" if subtitle else ""
+    sub = tip(subtitle, "ⓘ What this page does") if subtitle else ""
     st.markdown(f"<div class='sf-head'><h1>{_html.escape(title)}</h1>{sub}</div>", unsafe_allow_html=True)
 
 
@@ -745,7 +762,7 @@ def account_box():
     if who.mode == "local":
         return
     if who.signed_in:
-        st.caption(f"Signed in as {who.email or who.name or 'you'}"
+        st.caption(f"Signed in as {who.email or who.name or 'you'}" + (" · creator" if store.is_creator(who) else "")
                    + ("" if who.mode == "cloud" else " · saved on this server only"))
         if st.button("Sign out", key="sf_logout", width="stretch"):
             st.logout()
@@ -782,11 +799,17 @@ def alerts_box():
         sig = c[0].toggle("New Dive Zone / Breakout buys", cfg["signals"], key="sf_al_sig")
         hold = c[1].toggle("Exit signals on my holdings", cfg["holdings"], key="sf_al_hold")
         thr = c[2].toggle("Threat level rises or is HIGH", cfg["threat"], key="sf_al_thr")
+        c = st.columns(3)
+        mine = c[0].toggle("My Strategy Lab rules", cfg["mine"], key="sf_al_mine",
+                           help="Buy / sell readings from the strategy you saved in Strategy Lab, on your watchlist and holdings.")
+        earn = c[1].toggle("Earnings tomorrow on my holdings", cfg["earnings"], key="sf_al_earn")
+        shark = c[2].toggle("Shark list changes (monthly)", cfg["shark"], key="sf_al_shark")
         b = st.columns(2)
         if b[0].button("Save alerts", type="primary", key="sf_al_save"):
             if not alerts.valid_topic(topic):
                 st.error("Use 16-64 letters, numbers, - or _.")
-            elif _save("alerts", [{"topic": topic, "signals": sig, "holdings": hold, "threat": thr}]):
+            elif _save("alerts", [{"topic": topic, "signals": sig, "holdings": hold, "threat": thr,
+                                              "mine": mine, "earnings": earn, "shark": shark}]):
                 st.success("Saved. You'll get alerts after the next close.")
         if b[1].button("Send a test", key="sf_al_test"):
             ok = alerts.send(topic, "SharkFin test", "Alerts are working. You'll hear from SharkFin after the close.")

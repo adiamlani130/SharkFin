@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sharkfin import backtest, factors, forecasting, indicators, portfolio, risk, sentiment, valuation
+from sharkfin import factors, forecasting, indicators, portfolio, risk, sentiment, valuation
+from research import backtest
 
 
 # --------------------------------------------------------------------- indicators
@@ -372,8 +373,8 @@ def test_sector_relative_ratings(price_panel):
     rat = ratings.ratings(price_panel, sectors, info, ef)
     for k in ("Shark Score", "Value", "Quality", "Momentum", "Earnings", "Pullback", "Risk"):
         assert rat[k].dropna().between(0, 100).all() and rat[k].notna().sum() >= 30, k
-    # Ranked within each sector: every sector's ranks span the same range.
-    assert rat.groupby(sectors)["Momentum"].max().round(6).nunique() == 1
+    # Ranked within each sector: every sector has stocks near the top and the bottom.
+    assert (rat.groupby(sectors)["Momentum"].max() > 75).all() and (rat.groupby(sectors)["Momentum"].min() < 25).all()
     # Cheaper stocks (higher earnings, cash-flow and sales yields, later columns here) rate higher on Value.
     assert np.corrcoef(rat["Value"], np.arange(40))[0, 1] > 0.3
     # Momentum follows relative strength: the planted winners (higher columns) climb better.
@@ -386,6 +387,11 @@ def test_sector_relative_ratings(price_panel):
     # Without company data only Momentum counts.
     bare = ratings.ratings(price_panel, sectors)
     assert bare["Value"].isna().all() and bare["Shark Score"].round(6).equals(bare["Momentum"].round(6))
+    # ROIC and margin steadiness drive Quality when they are available.
+    info2 = info.assign(operatingMargins=np.linspace(0.0, 0.4, 40), bookValue=10.0, sharesOutstanding=1e9,
+                        totalDebt=0.0, totalCash=0.0)
+    q = ratings.ratings(price_panel, sectors, info2)["Quality"]
+    assert np.corrcoef(q, pd.Series(np.arange(40), index=q.index).groupby(sectors).rank())[0, 1] > 0.9
 
 
 def test_sector_context(price_panel):

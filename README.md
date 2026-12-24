@@ -46,13 +46,13 @@ sharkfin/
   valuation.py       # DCF, reverse/Monte Carlo DCF, WACC, peer multiples, Piotroski, Altman
   factors.py         # cross-sectional factor model + backtest
   portfolio.py       # HRP, risk parity, min-var, max-Sharpe, frontier
-  backtest.py        # strategy backtester
   walkforward.py     # sliding-window walk-forward engine (every app backtest runs through it)
   risk.py            # performance & tail-risk statistics
   sentiment.py       # finance lexicon sentiment, BM25, dedupe
   speculation.py     # speculation themes and the Quiet / Turning up / Running / Cooling radar
   data.py            # yfinance / RSS access with TTL caching
   ai.py              # optional Claude research note
+research/            # research scripts behind the strategies and studies (no page imports them)
 tests/               # unit tests + offline end-to-end page tests
 ```
 

@@ -1,8 +1,8 @@
 """Tests for the research-only NEAT engine and Merton jump-diffusion tools."""
 import numpy as np
 
-from sharkfin import jump_lab as jl
-from sharkfin import neat_core as nc
+from research import jump_lab as jl
+from research import neat_core as nc
 
 
 def test_neat_learns_a_product_rule_and_stays_acyclic():

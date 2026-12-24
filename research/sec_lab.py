@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sharkfin.catalyst_lab import GRADE, OUT
+from research.catalyst_lab import GRADE, OUT
 
 COST = 0.001                     # per side
 SIZES = [0, 3e8, 2e9, 1e10, 1e15]

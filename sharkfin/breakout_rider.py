@@ -178,7 +178,7 @@ def backtest(ohlcv: dict, qqq_close: pd.Series, tbill_yields: pd.Series | None =
              cost_bps: float = COST_BPS, start=None, market_close: pd.Series | None = None,
              breakout_days: int = BREAKOUT_DAYS, adx_min: float = ADX_MIN, members: pd.DataFrame | None = None,
              liquidate: bool = False, entry_ok: pd.Series | None = None,
-             buy_ok: pd.DataFrame | None = None) -> dict:
+             buy_ok: pd.DataFrame | None = None, review: pd.Series | None = None) -> dict:
     """Replay Tech Breakout Rider on a panel of tech stocks {"Open"|"High"|"Low"|"Close": dates x tickers}.
     One fixed set of settings over the whole span is an in-sample test: use ``walk_forward`` for
     out-of-sample results. ``buy_ok`` (dates x tickers, known at each close) is an extra stock-by-stock filter
@@ -200,6 +200,9 @@ def backtest(ohlcv: dict, qqq_close: pd.Series, tbill_yields: pd.Series | None =
     sig = signal_frames(panel, breakout_days, adx_min, members)
     if buy_ok is not None:
         sig["buy"] = sig["buy"] & buy_ok.reindex(index=dates, columns=C.columns).fillna(False).astype(bool)
+    if review is not None:  # a less active version: signals only count on review days (e.g. Fridays)
+        rv = review.reindex(dates).fillna(False).to_numpy(bool)[:, None]
+        sig["buy"], sig["exit"] = sig["buy"] & rv, sig["exit"] & rv
     run = swing_engine.run(panel, sig["buy"], sig["score"], gate, rf, exit_signal=sig["exit"], limit=sig["limit"],
                            max_days=MAX_DAYS, slots=slots, cost_bps=cost_bps, t0=t0, exit_label="21 EMA under 50 EMA",
                            liquidate=liquidate)

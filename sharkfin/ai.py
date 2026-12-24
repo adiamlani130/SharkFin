@@ -12,7 +12,10 @@ import json
 import os
 from typing import Iterator
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-5"          # deep dives ("Ask Opus" on Research) and the voice box
+NOTE_MODEL = "claude-sonnet-5-5"    # the default research note: good notes at half Opus's price
+RULES_MODEL = "claude-opus-5-5"     # plain English -> Strategy Lab rules (a short call at low effort)
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 SYSTEM = """You are a buy-side equity research analyst writing for an informed retail investor.
 You are given a JSON dossier computed by the SharkFin platform: price data, a walk-forward-validated
@@ -64,19 +67,19 @@ def _default(o):
     return str(o)
 
 
-def stream_report(dossier: dict) -> Iterator[str]:
-    """Yield the note's text as it streams from Claude."""
+def stream_report(dossier: dict, deep: bool = False) -> Iterator[str]:
+    """Yield the note's text as it streams from Claude: Sonnet by default, Opus when ``deep``."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key())
     payload = json.dumps(dossier, default=_default, indent=1)
     try:
         with client.beta.messages.stream(
-            model=MODEL,
+            model=MODEL if deep else NOTE_MODEL,
             max_tokens=16000,
             system=SYSTEM,
             output_config={"effort": "medium"},
-            betas=["server-side-fallback-2026-07-01"],
+            betas=[FALLBACK_BETA],
             fallbacks="default",
             messages=[{"role": "user", "content": f"<dossier>\n{payload}\n</dossier>\n\nWrite the research note."}],
         ) as stream:
@@ -115,3 +118,105 @@ def stream_answer(question: str) -> Iterator[str]:
                 yield text
     except anthropic.APIError as e:
         yield f"The AI analyst is unavailable right now ({e.__class__.__name__})."
+
+
+# ---------------------------------------------------------------------------
+# Plain English -> Strategy Lab rules
+# ---------------------------------------------------------------------------
+
+RULES_SYSTEM = """You turn a trading idea written in plain English into SharkFin Strategy Lab rules.
+
+The lab tests one stock on daily bars, long or flat: rules are checked at each day's close and trades fill at the next
+open. A rule compares an indicator with a number ("RSI is below 30"), with another indicator ("Price is above EMA 200"),
+or with its own value some days ago ("Price is rising" over lookback days). Lengths are in trading days (21 = a month,
+63 = three months, 252 = a year). Buy rules are combined with ALL or ANY; any one sell rule sells. Stop loss, trailing
+stop and take profit are percents (0 = off); max_days is a holding limit (0 = none). market_filter = only buy while the
+S&P 500 is above its 200-day average.
+
+Indicators (name: default length, meaning):
+{indicators}
+
+Rules:
+- Use only the indicator names and conditions listed. Use "Value" as compare_with to compare with a number.
+- n is the indicator's length and compare_n the length of the indicator it is compared with; use null where an
+  indicator has no length (Price, MACD lines). lookback is only for "is rising" / "is falling".
+- If the idea names no sell rule, add the natural opposite of the buy rule.
+- If part of the idea can't be expressed (news, earnings, fundamentals, intraday times, short selling), leave it out
+  and say so in unsupported, in one short plain sentence. Never invent a substitute rule for it.
+- summary: one plain sentence restating the strategy as built."""
+
+
+def _rules_schema(indicators: list[str], ops: list[str]) -> dict:
+    nullable_int = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+    cond = {"type": "object", "additionalProperties": False,
+            "required": ["indicator", "n", "condition", "compare_with", "compare_n", "value", "lookback"],
+            "properties": {"indicator": {"type": "string", "enum": indicators}, "n": nullable_int,
+                           "condition": {"type": "string", "enum": ops},
+                           "compare_with": {"type": "string", "enum": ["Value", *indicators]},
+                           "compare_n": nullable_int, "value": {"type": "number"}, "lookback": {"type": "integer"}}}
+    return {"type": "object", "additionalProperties": False,
+            "required": ["logic", "entry", "exit", "stop", "trail", "target", "max_days", "market_filter",
+                         "summary", "unsupported"],
+            "properties": {"logic": {"type": "string", "enum": ["ALL", "ANY"]},
+                           "entry": {"type": "array", "items": cond}, "exit": {"type": "array", "items": cond},
+                           "stop": {"type": "number"}, "trail": {"type": "number"}, "target": {"type": "number"},
+                           "max_days": {"type": "integer"}, "market_filter": {"type": "boolean"},
+                           "summary": {"type": "string"}, "unsupported": {"type": "string"}}}
+
+
+def to_strategy(raw: dict, indicators: dict, ops: list[str]) -> dict:
+    """Validate the model's JSON into a builder strategy: unknown names dropped, lengths and percents clamped."""
+    def conds(items):
+        out = []
+        for c in items or []:
+            name, op, rhs = c.get("indicator"), c.get("condition"), c.get("compare_with", "Value")
+            if name not in indicators or op not in ops or (rhs != "Value" and rhs not in indicators):
+                continue
+            dn, rdn = indicators[name].default_n, indicators[rhs].default_n if rhs != "Value" else None
+            n = int(min(400, max(2, c.get("n") or dn))) if dn else None
+            rn = int(min(400, max(2, c.get("compare_n") or rdn))) if rdn else None
+            out.append({"ind": name, "n": n, "op": op, "rhs": rhs, "rn": rn, "value": float(c.get("value") or 0.0),
+                        "lookback": int(min(100, max(1, c.get("lookback") or 5)))})
+        return out
+
+    def pct(v, hi):
+        return float(min(hi, max(0.0, v or 0.0)))
+
+    return {"logic": "ANY" if raw.get("logic") == "ANY" else "ALL", "entry": conds(raw.get("entry")),
+            "exit": conds(raw.get("exit")), "stop": pct(raw.get("stop"), 50), "trail": pct(raw.get("trail"), 50),
+            "target": pct(raw.get("target"), 500), "max_days": int(min(1000, max(0, raw.get("max_days") or 0))),
+            "market_filter": bool(raw.get("market_filter"))}
+
+
+def rules_from_text(text: str, indicators: dict, ops: list[str]) -> tuple[dict | None, str, str]:
+    """(strategy, summary, unsupported) for a plain-English idea, or (None, "", error message)."""
+    import anthropic
+
+    listing = "\n".join(f"- {k}: {v.default_n or 'no length'}, {v.help}" for k, v in indicators.items())
+    client = anthropic.Anthropic(api_key=api_key())
+    try:
+        resp = client.beta.messages.create(
+            model=RULES_MODEL, max_tokens=4000, system=RULES_SYSTEM.format(indicators=listing),
+            output_config={"effort": "low", "format": {"type": "json_schema",
+                                                       "schema": _rules_schema(list(indicators), list(ops))}},
+            betas=[FALLBACK_BETA], fallbacks="default",
+            messages=[{"role": "user", "content": f"<idea>{text[:1500]}</idea>"}])
+    except anthropic.AuthenticationError:
+        return None, "", "The Anthropic API key was rejected."
+    except anthropic.RateLimitError:
+        return None, "", "The AI is busy right now. Try again in a minute."
+    except anthropic.APIStatusError as e:
+        return None, "", f"The AI returned an error ({e.status_code})."
+    except anthropic.APIConnectionError:
+        return None, "", "Couldn't reach the AI."
+    if resp.stop_reason == "refusal":
+        return None, "", "The AI declined to turn this into rules."
+    body = next((b.text for b in resp.content if b.type == "text"), "")
+    try:
+        raw = json.loads(body)
+    except json.JSONDecodeError:
+        return None, "", "The AI's answer couldn't be read. Try rewording the idea."
+    strat = to_strategy(raw, indicators, ops)
+    if not strat["entry"]:
+        return None, "", raw.get("unsupported") or "No buy rule could be built from that. Try naming an indicator."
+    return strat, str(raw.get("summary", "")), str(raw.get("unsupported", ""))

@@ -22,9 +22,9 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from . import neat_core as nc
+from research import neat_core as nc
 
-DIR = Path(__file__).parent / "research_data" / "frontier"
+DIR = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "frontier"
 FROZEN = pd.Timestamp("2026-11-16")          # rules frozen; every signal from this close on is out of sample
 ETFS = "SPY QQQ IWM DIA MDY XLK XLF XLV XLY XLI XLP XLE XLU XLB TLT IEF GLD HYG LQD".split()
 EXTRA = ["^VIX", "^VIX3M", "^SKEW"]
@@ -156,7 +156,7 @@ def zscore(x: pd.Series, n=252, min_n=120) -> pd.Series:
 def topped_up_fits(spy_close: pd.Series) -> pd.DataFrame:
     """Saved weekly Merton fits plus a fresh fit every 5 trading days since the last saved one (each on the
     trailing 504 daily returns, data up to that close only). Returned daily, forward-filled."""
-    from . import jump_lab as jl
+    from research import jump_lab as jl
     saved = load_csv("jump_fits.csv")
     c = spy_close.dropna()
     lr = np.log(c).diff()
@@ -208,7 +208,7 @@ def market_inputs(C: pd.DataFrame, jf: pd.DataFrame) -> pd.DataFrame:
 
 def tracked_positions(px: dict, jf: pd.DataFrame) -> pd.DataFrame:
     """Each evening's position (-1..+1) per ETF from the frozen tracked network(s), averaged."""
-    from . import neuro_lab as nl
+    from research import neuro_lab as nl
     ev = load("evolution.json")
     cols = [t for t in ETFS if t in px["Close"]]
     O, H, L, C, V = (px[k][cols] for k in ("Open", "High", "Low", "Close", "Volume"))

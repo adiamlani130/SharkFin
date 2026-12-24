@@ -3,8 +3,10 @@
 
   Value     five multiples against the sector: earnings yield (P/E), free-cash-flow yield, sales yield (P/S),
             EBITDA / enterprise value and book / price.
-  Quality   return on equity, return on assets, gross margin and cash conversion (operating cash flow vs profit).
-  Momentum  the past year's gain skipping the last month, and how steady the climb was.
+  Quality   return on invested capital (ROIC) and how steady the operating margin has been over five years (from SEC
+            filings; ROIC from Yahoo, with SEC filling gaps).
+  Momentum  the past year's gain skipping the last month, how steady the climb was, and the gain per unit of risk
+            (the gain divided by volatility).
   Earnings  the last quarter's EPS surprise and the run of quarters that beat estimates. Context.
   Pullback  how far the stock fell over the last month (a bigger drop scores higher). Context.
   Risk      volatility and the worst drop over the past year (higher = riskier). Context.
@@ -17,8 +19,23 @@ share of picks that lost 20%+ within a year from 10-14% to 6-8%.
 
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
+SEC_QUALITY = Path(__file__).with_name("research_data") / "sec_quality.csv"
+
+
+@lru_cache(maxsize=1)
+def sec_quality() -> pd.DataFrame:
+    """ROIC, operating margin and the 5-year spread of the operating margin per S&P 500 stock, from SEC filings
+    (``research_data/sec_quality.csv``, rebuilt from the SEC's company facts)."""
+    try:
+        return pd.read_csv(SEC_QUALITY, index_col=0)
+    except Exception:
+        return pd.DataFrame(columns=["op_margin_std_5y", "op_margin", "roic"])
 
 SCORE_PARTS = ("Value", "Quality", "Momentum")
 NAMES = {"Shark Score": "Shark Score", "Value": "Value", "Quality": "Quality", "Momentum": "Momentum",
@@ -28,10 +45,10 @@ HELP = {
                    "is the middle stock.",
     "Value": "Five multiples against the sector: P/E, price to free cash flow, price to sales, EV/EBITDA and price to "
              "book. Higher = cheaper than its sector.",
-    "Quality": "Return on equity, return on assets, gross margin and how much of the profit arrives as cash, against "
-               "the sector. Higher = a more profitable, cash-rich business.",
-    "Momentum": "The past year's gain, skipping the last month, and how steady the climb was, against the sector. "
-                "Higher = a stronger, smoother uptrend.",
+    "Quality": "Return on invested capital and how steady the operating margin has been over five years, against the "
+               "sector. Higher = a business that earns more on its capital, more reliably.",
+    "Momentum": "The past year's gain (skipping the last month), how steady the climb was, and the gain per unit of "
+                "volatility, against the sector. Higher = a stronger, smoother uptrend.",
     "Earnings": "The last quarter's EPS surprise and the run of quarters that beat estimates, against the sector. "
                 "Context: not part of the Shark Score.",
     "Pullback": "How far the stock fell over the last month, against the sector. Higher = a bigger recent drop. Context.",
@@ -93,8 +110,9 @@ def price_components(close: pd.DataFrame) -> pd.DataFrame:
     out["ret_1m"] = c.iloc[-1] / c.iloc[-22] - 1 if n > 22 else np.nan
     yr = close.iloc[-252:]
     out["volatility"] = yr.pct_change(fill_method=None).std() * np.sqrt(252)
+    out["risk_adj_mom"] = out["mom_12_1"] / out["volatility"].where(out["volatility"] > 0)
     out["worst_drop"] = (yr / yr.cummax() - 1).min()
-    out.loc[yr.notna().sum() < 200, ["volatility", "worst_drop"]] = np.nan
+    out.loc[yr.notna().sum() < 200, ["volatility", "worst_drop", "risk_adj_mom"]] = np.nan
     return out
 
 
@@ -106,12 +124,18 @@ def value_inputs(info_df: pd.DataFrame) -> pd.DataFrame:
     ev = g("enterpriseValue").where(lambda x: x > 0)
     ey = (g("trailingEps") / price.where(price > 0)).fillna(1 / g("trailingPE").where(lambda x: x > 0))
     ni, ocf, rev = g("netIncomeToCommon"), g("operatingCashflow"), g("totalRevenue")
+    # ROIC: after-tax operating profit over the capital invested (equity + debt - cash); SEC fills Yahoo's gaps
+    equity = g("bookValue") * g("sharesOutstanding")
+    invested = (equity + g("totalDebt").fillna(0) - g("totalCash").fillna(0)).where(lambda x: x > 0)
+    sec = sec_quality().reindex(info_df.index)
+    roic = (g("operatingMargins") * rev * 0.79 / invested).fillna(sec["roic"])
     return pd.DataFrame({
         "earnings_yield": ey.clip(-0.5, 0.5), "fcf_yield": (g("freeCashflow") / mcap).clip(-0.5, 0.5),
         "sales_yield": (rev / mcap).clip(0, 20), "ebitda_ev": (g("ebitda") / ev).clip(-0.5, 0.5),
         "book_yield": (1 / g("priceToBook").where(lambda x: x > 0)).clip(0, 20),
         "roe": g("returnOnEquity").clip(-1, 1), "roa": g("returnOnAssets").clip(-0.5, 0.5),
         "gross_margin": g("grossMargins").clip(-1, 1), "cash_conversion": ((ocf - ni) / rev.where(rev > 0)).clip(-1, 1),
+        "roic": roic.clip(-1, 2), "margin_steadiness": -sec["op_margin_std_5y"],
     })
 
 
@@ -127,11 +151,12 @@ def ratings(close: pd.DataFrame, sectors: pd.Series | None, info_df: pd.DataFram
     if info_df is not None and not info_df.empty:
         vi = value_inputs(info_df.reindex(pc.index))
         out["Value"] = _blend([rk(vi[c]) for c in ("earnings_yield", "fcf_yield", "sales_yield", "ebitda_ev", "book_yield")])
-        out["Quality"] = _blend([rk(vi[c]) for c in ("roe", "roa", "gross_margin", "cash_conversion")])
+        q = [rk(vi[c]) for c in ("roic", "margin_steadiness") if vi[c].notna().any()]
+        out["Quality"] = _blend(q or [rk(vi[c]) for c in ("roe", "roa", "gross_margin", "cash_conversion")])
         pc = pc.join(vi)
     else:
         out["Value"], out["Quality"] = np.nan, np.nan
-    out["Momentum"] = _blend([rk(pc["mom_12_1"]), rk(pc["steady_climb"])])
+    out["Momentum"] = _blend([rk(pc["mom_12_1"]), rk(pc["steady_climb"]), rk(pc["risk_adj_mom"])])
     if earn_f is not None and not earn_f.empty:
         ef = earn_f.reindex(pc.index)
         out["Earnings"] = _blend([rk(ef[c]) for c in ("eps_surprise", "beat_streak") if c in ef])

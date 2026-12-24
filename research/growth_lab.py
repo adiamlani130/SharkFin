@@ -1,7 +1,7 @@
 """Growth lab (Nov 2026): SharkFin's strategies re-tested through the Nov 2026 crash, with VIX and GEX confluences,
 and two mid-to-long-term growth strategies.
 
-Run ``python -m sharkfin.growth_lab DATA_DIR`` where DATA_DIR holds:
+Run ``python -m research.growth_lab DATA_DIR`` where DATA_DIR holds:
   * sp500_ohlcv.pkl  {"Open"|"High"|"Low"|"Close"|"Volume": dates x tickers}, every stock that was in the
     S&P 500 at some point since 2005, daily since 2004 (Yahoo, split and dividend adjusted)
   * market.pkl       the same for SPY, QQQ, the VIX family, sector ETFs and ^IRX
@@ -29,14 +29,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import breakout_rider as brk
-from . import leader_dip as ld
-from . import swing_engine, walkforward
+from sharkfin import breakout_rider as brk
+from sharkfin import leader_dip as ld
+from sharkfin import swing_engine
+from sharkfin import walkforward
 
 PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-11-06")
 COST_BPS = 10.0
-OUT = Path(__file__).with_name("research_data") / "growth_lab"
+OUT = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_lab"
 
 # Windows people remember: waves the strategies should catch and crashes they should survive.
 WINDOWS = {
@@ -62,7 +63,7 @@ def load(folder: str | Path) -> dict:
     panel = pickle.load(open(f / "sp500_ohlcv.pkl", "rb"))
     mk = pickle.load(open(f / "market.pkl", "rb"))
     panel = {k: v.astype(float).sort_index() for k, v in panel.items()}
-    from . import data as sd0, vault
+    from sharkfin import data as sd0, vault
 
     # stocks Yahoo no longer serves come from the price vault; broken price feeds are dropped (Dec 2026 audit)
     panel = vault.fill(panel, members=sd0.sp500_members(panel["Close"].index, panel["Close"].columns))
@@ -73,7 +74,7 @@ def load(folder: str | Path) -> dict:
     d = {"panel": panel, "dates": dates, "spy": cf(close["SPY"]), "qqq": cf(close["QQQ"]), "vix": cf(close["^VIX"]),
          "vix3m": cf(close["^VIX3M"]), "tbill": (close["^IRX"] / 100).dropna(), "etf": close,
          "spy_open": cf(m["Open"]["SPY"]), "qqq_open": cf(m["Open"]["QQQ"])}
-    from . import data as sd
+    from sharkfin import data as sd
 
     d["members"] = sd.sp500_members(dates, panel["Close"].columns)
     tab = sd.sp500_table()
@@ -93,7 +94,7 @@ def load(folder: str | Path) -> dict:
 
 
 def tech_panel(d: dict) -> tuple[dict, pd.DataFrame]:
-    from . import data as sd
+    from sharkfin import data as sd
 
     names = [c for c in brk.tech_universe(sd.sp500_table()) if c in d["panel"]["Close"]]
     panel = {k: v[names] for k, v in d["panel"].items()}
@@ -324,7 +325,7 @@ def main(folder: str) -> None:
     # The daily returns the Strategy Playbook page reads.
     ret = pd.DataFrame({"dive_zone": dz["returns"], "tech_breakout_rider": br["returns"], "spy": spy_r, "qqq": qqq_r,
                         "tbill": rf}).loc[PICK[0]:]
-    ret.to_csv(Path(__file__).with_name("research_data") / "growth_returns.csv", float_format="%.7g")
+    ret.to_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_returns.csv", float_format="%.7g")
     dz["trades"].to_csv(OUT / "dive_zone_trades.csv", index=False)
     br["trades"].to_csv(OUT / "breakout_trades.csv", index=False)
     print(head.round(3).to_string())
@@ -602,7 +603,7 @@ def earnings_horizons(folder: str = ".lab", n: int = 200, seed: int = 7) -> pd.D
     survivor tilt that affects every bucket alike)."""
     import yfinance as yf
 
-    from . import data
+    from sharkfin import data
 
     d = load(folder)
     C, O = d["panel"]["Close"].ffill(), d["panel"]["Open"]

@@ -12,7 +12,9 @@ import pandas as pd
 from . import breakout_rider, data, day_night, leader_dip
 
 SECTOR_ETFS = tuple(data.SECTOR_ETFS.values())
-OVERVIEW = tuple(data.MARKET_TICKERS.values()) + SECTOR_ETFS
+# Index futures trade nearly around the clock, so their move since the last settlement is the pre-market / overnight mood.
+FUTURES = {"S&P 500 futures": "ES=F", "Nasdaq futures": "NQ=F"}
+OVERVIEW = tuple(data.MARKET_TICKERS.values()) + SECTOR_ETFS + tuple(FUTURES.values())
 HEADLINES = "stock market economy Fed earnings"
 # The biggest US companies: Wall Street's view of them is most of Wall Street's view of the index.
 MEGA_CAPS = ("NVDA", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "BRK-B", "JPM", "LLY", "WMT", "V",
@@ -38,6 +40,33 @@ def warm() -> None:
 def _warm() -> None:
     data.prefetch([(data.download_prices, (OVERVIEW,), {"period": "1y"}), (data.news, (HEADLINES,)), (market_inputs, ()),
                    (sp500_close, ()), (data.infos, (MEGA_CAPS,))])
+    # Today's strategy signals (the Dashboard's watchlist and the Playbook read them); slower, so after the rest.
+    data.prefetch([(leader_dip_today, ()), (breakout_today, ())], workers=2)
+
+
+def watch_signals(symbols) -> dict | None:
+    """{symbol: "Dive Zone buy" / "Breakout Rider buy" / exit readings} from today's saved scans, or None while those
+    scans haven't finished (they start in the background; this never waits for them)."""
+    if not (leader_dip_today.cached() and breakout_today.cached()):
+        threading.Thread(target=lambda: data.prefetch([(leader_dip_today, ()), (breakout_today, ())], workers=2),
+                         daemon=True, name="sharkfin-signals").start()
+        return None
+    ld, br = leader_dip_today(), breakout_today()
+    out = {}
+    for s in symbols:
+        tags = []
+        if len(ld) and s in ld.index:
+            if bool(ld.at[s, "Signal"]):
+                tags.append("Dive Zone buy")
+            elif "Sell signal" in ld and bool(ld.at[s, "Sell signal"]):
+                tags.append("Dive Zone exit")
+        if len(br) and s in br.index:
+            if bool(br.at[s, "Signal"]):
+                tags.append("Breakout buy")
+            elif "Trend intact" in br and not bool(br.at[s, "Trend intact"]):
+                tags.append("Breakout trend broke")
+        out[s] = ", ".join(tags)
+    return out
 
 
 def warm_stock(symbol: str) -> None:

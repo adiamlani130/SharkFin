@@ -22,10 +22,11 @@ PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-12-18")
 
 LD, BR = "Dive Zone", "Tech Breakout Rider"
-COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq"}
+EW = "Equal-weight S&P 500 (RSP)"
+COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq", EW: "rsp"}
 WEIGHTS = {LD: 0.7, BR: 0.3}
 COLORS = {LD: "#2dd4a3", BR: "#4ea8ff", "Both (70 / 30)": "#f5a524", "S&P 500 (SPY)": "#8b95a7",
-          "Nasdaq-100 (QQQ)": "#5f6b7d"}
+          "Nasdaq-100 (QQQ)": "#5f6b7d", "Equal-weight S&P 500 (RSP)": "#a58bd6"}
 
 # Graded on Oct 13 2021 - Dec 18 2026 (out of sample; trade stats from the backtests' own trade lists). Re-run
 # Dec 22 2026 with earnings misses to Dec 18 and Breakout Rider on the tech stocks that were members at the time.
@@ -158,3 +159,21 @@ def walk_forward_mix(d: pd.DataFrame, names=(LD, BR), step: float = 0.1) -> dict
                      "Sharpe": walkforward.sharpe(r, d["tbill"])})
     r = pd.concat(pieces).sort_index()
     return {"returns": r, "folds": pd.DataFrame(rows), "stats": stats(r, d["tbill"])}
+
+
+def health(d: pd.DataFrame, names=(LD, BR), spy: str = "S&P 500 (SPY)") -> pd.DataFrame:
+    """The yearly health check for frozen settings: each strategy's last 12 months against SPY and against its own
+    rolling 12-month returns in 2006-21. Below its 10th percentile (a worse year than 9 in 10 before) is a warning to
+    re-test it, not a reason to re-tune it."""
+    rows = []
+    for k in names:
+        r = sleeve(d, k).dropna()
+        roll = (1 + r).rolling(252).apply(np.prod, raw=True) - 1
+        hist = roll.loc[PICK[0]:PICK[1]].dropna()
+        last = float(roll.iloc[-1])
+        s_last = float((1 + sleeve(d, spy).dropna().iloc[-252:]).prod() - 1)
+        pct = float((hist < last).mean())
+        rows.append({"Strategy": k, "Last 12 months": last, "SPY, last 12 months": s_last, "Percentile vs 2006-21": pct,
+                     "Status": "Healthy" if pct >= 0.25 else "Weak year, still normal" if pct >= 0.10 else "Re-test it",
+                     "Through": r.index[-1].date()})
+    return pd.DataFrame(rows)
