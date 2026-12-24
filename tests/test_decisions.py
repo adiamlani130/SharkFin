@@ -87,3 +87,14 @@ def test_events_tagging_and_fda():
     assert 0.5 < m["p_approve"] < 1 and m["reject"] < 0
     j = events.fda_jumps(5e10, 2000)
     assert len(j) == 2000 and (j < 0).any() and (j > 0).any()
+
+
+def test_important_filings_picks_big_8ks(monkeypatch):
+    from sharkfin import data
+    now = pd.Timestamp.now().normalize()
+    f = pd.DataFrame({"form": ["8-K", "8-K", "8-K"], "filed": [now, now, now - pd.Timedelta(days=60)],
+                      "what": ["Earnings results", "Material agreement, Executive/director change", "Restatement"],
+                      "url": ["a", "b", "c"], "source": "SEC EDGAR"})
+    monkeypatch.setattr(data, "sec_filings", lambda s, forms=("8-K",), limit=20: f)
+    out = data.important_filings("ACME", 14)
+    assert [o["link"] for o in out] == ["b"]

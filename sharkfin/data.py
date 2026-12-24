@@ -1097,12 +1097,66 @@ SEC_FORM_ITEMS = {
 }
 
 
+IMPORTANT_ITEMS = {"1.01", "1.02", "1.03", "1.05", "2.01", "2.05", "2.06", "3.01", "4.01", "4.02", "5.01", "5.02"}
+
+
+def _secret(name: str) -> str:
+    """A top-level Streamlit secret, or "" outside Streamlit / when unset."""
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get(name, "") or "")
+    except Exception:
+        return ""
+
+
+def important_filings(symbol: str, days: int = 14) -> list[dict]:
+    """Recent 8-Ks that report something big (a material deal, an acquisition, layoffs, an impairment, a restatement,
+    an auditor or executive change, a delisting notice, a cyber incident), shaped like news items."""
+    f = sec_filings(symbol, ("8-K",), 20)
+    if f.empty or "what" not in f:
+        return []
+    cut = pd.Timestamp.now().normalize() - pd.Timedelta(days=days)
+    out = []
+    for _, r in f.iterrows():
+        filed = pd.to_datetime(r.get("filed"), errors="coerce")
+        what = str(r.get("what") or "")
+        items = [i for i in IMPORTANT_ITEMS if i in what or SEC_FORM_ITEMS.get(i, "~") in what]
+        if pd.isna(filed) or filed < cut or not items:
+            continue
+        out.append({"title": f"{symbol} 8-K: {what}", "summary": "", "link": r.get("url"), "publisher": "SEC filing",
+                    "published": filed, "sentiment": 0.0, "filing": True})
+    return out
+
+
+@ttl_cache(12 * 3600)
+def congress_trades(symbol: str) -> pd.DataFrame:
+    """Disclosed trades by members of Congress in this stock, from Alpha Vantage (needs ALPHAVANTAGE_API_KEY on a plan
+    that includes them). Empty without a key or data."""
+    import os
+
+    import requests
+
+    key = os.environ.get("ALPHAVANTAGE_API_KEY") or _secret("ALPHAVANTAGE_API_KEY")
+    if not key:
+        return pd.DataFrame()
+    try:
+        r = requests.get("https://www.alphavantage.co/query", params={"function": "CONGRESS_TRADES", "symbol": symbol,
+                                                                     "apikey": key}, timeout=15)
+        rows = r.json().get("data") or []
+    except Exception as e:  # pragma: no cover - network
+        log.warning("congress_trades(%s) failed: %s", symbol, e)
+        return pd.DataFrame()
+    return pd.DataFrame(rows)
+
+
 def _sec_get(url: str, timeout: int = 20):
     import os
 
     import requests
 
-    ua = os.environ.get("SEC_USER_AGENT") or "SharkFin research app (github.com/adiamlani130/SharkFin)"
+    ua = os.environ.get("SEC_USER_AGENT") or _secret("SEC_USER_AGENT") or \
+        "SharkFin research app (github.com/adiamlani130/SharkFin)"
     r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=timeout)
     r.raise_for_status()
     return r

@@ -102,6 +102,7 @@ def install(monkeypatch):
     monkeypatch.setattr(data, "universe", lambda name: SYMS)
     monkeypatch.setattr(data, "intraday_bars", intraday_bars)
     monkeypatch.setattr(data, "latest_trade", lambda symbol: {})
+    monkeypatch.setattr(data, "congress_trades", lambda symbol: pd.DataFrame())
     monkeypatch.setattr(data, "straddle_move", lambda symbol, after: {"expiry": after, "strike": 100.0, "price": 100.0, "move": 0.06})
     monkeypatch.setattr(data, "alpaca_keys", lambda: None)
     monkeypatch.setattr(data, "sp500_spells", sp500_spells)

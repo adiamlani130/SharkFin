@@ -233,6 +233,12 @@ with right:
                         "<span class='sf-muted'>you hold this · a big move for it</span>", unsafe_allow_html=True)
             for art in top:
                 ui.news_item(art, show_summary=False)
+        # Big SEC filings (a deal, layoffs, an executive change, a restatement...) on holdings in the last 3 days
+        filings = [f for sym in held[:15] for f in data.important_filings(sym, 3)]
+        for f in filings[:4]:
+            st.markdown(ui.pill(f"{f['title'].split(' ')[0]}: SEC filing", "neu") +
+                        "<span class='sf-muted'>you hold this</span>", unsafe_allow_html=True)
+            ui.news_item(f, show_summary=False)
     for a in arts[:8]:
         ui.news_item(a, show_summary=False)
 
