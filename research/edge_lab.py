@@ -8,7 +8,7 @@
   3. Low-bar turnaround: an earnings beat when analysts expected a bad quarter, in a growth sector that had sold
      off. Does buying after that report ride the recovery back to the highs?
 
-Run ``python -m sharkfin.edge_lab DATA_DIR``. DATA_DIR holds ``ohlcv.pkl`` ({"Open"|"High"|"Low"|"Close"|"Volume":
+Run ``python -m research.edge_lab DATA_DIR``. DATA_DIR holds ``ohlcv.pkl`` ({"Open"|"High"|"Low"|"Close"|"Volume":
 dates x tickers}: every stock in the S&P 500 at some point since 2005, the Nasdaq-100, the Radar plays, market and
 theme ETFs, ^VIX/^VIX3M/^IRX, Yahoo, split and dividend adjusted), ``earn.pkl`` ({ticker: Yahoo earnings-dates
 table}) and ``lists.pkl`` ({"stocks", "themes", "mkt"}), all written by ``download``. Tables go to
@@ -37,15 +37,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import breakout_rider as brk
-from . import catalyst_lab as cl
-from . import leader_dip as ld
-from . import walkforward
+from sharkfin import breakout_rider as brk
+from research import catalyst_lab as cl
+from sharkfin import leader_dip as ld
+from sharkfin import walkforward
 
 PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-11-06")
 COST_BPS = 10.0
-OUT = Path(__file__).with_name("research_data") / "edge_lab"
+OUT = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "edge_lab"
 SECTOR_ETFS = ("XLK", "SMH", "IGV", "XLC", "XLY", "XBI", "XLV", "XLF", "XLI", "XLE", "XLU", "XLP", "XLB", "XLRE")
 GROWTH_ETFS = ("XLK", "SMH", "IGV", "XLC", "XLY", "XBI")
 THEME_ETFS = (
@@ -67,8 +67,8 @@ def download(folder: str | Path) -> None:  # pragma: no cover - network
 
     import yfinance as yf
 
-    from . import data as sd
-    from . import speculation as sp
+    from sharkfin import data as sd
+    from sharkfin import speculation as sp
     f = Path(folder)
     f.mkdir(parents=True, exist_ok=True)
     stocks = list(dict.fromkeys(sd.sp500_ever("2005-01-01") + list(sd.nasdaq100()) + sp.all_tickers()))
@@ -95,7 +95,7 @@ def download(folder: str | Path) -> None:  # pragma: no cover - network
 
 def load(folder: str | Path) -> dict:
     """Read the files ``download`` wrote (pickle: only ever load files you made yourself)."""
-    from . import data as sd
+    from sharkfin import data as sd
     f = Path(folder)
     px = pickle.load(open(f / "ohlcv.pkl", "rb"))
     keep = px["Close"]["SPY"].notna()
@@ -288,7 +288,7 @@ def trade_buckets(trades: pd.DataFrame, feats: dict) -> pd.DataFrame:
 
 
 def run_confluences(d: dict, ev: pd.DataFrame) -> tuple:
-    from . import growth_lab as gl
+    from research import growth_lab as gl
     rf = pd.Series(gl.swing_engine.daily_cash(d["dates"], d["tbill"]), index=d["dates"])
     P = d["panel"]
     ef = earnings_frames(ev, P["Close"].index, P["Close"].columns)
@@ -322,7 +322,7 @@ def run_confluences(d: dict, ev: pd.DataFrame) -> tuple:
 
 def combos(d: dict, ev: pd.DataFrame) -> pd.DataFrame:
     """The filters that helped on both windows, together, plus the credit switch (the one that helps in crashes)."""
-    from . import growth_lab as gl
+    from research import growth_lab as gl
     rf = pd.Series(gl.swing_engine.daily_cash(d["dates"], d["tbill"]), index=d["dates"])
     P = d["panel"]
     ef = earnings_frames(ev, P["Close"].index, P["Close"].columns)
@@ -351,8 +351,8 @@ def publish_dive_zone(d: dict, ev: pd.DataFrame) -> dict:
     the app now trades it: writes the missed-report
     file the app's backtests read, the strategy's daily returns into ``growth_returns.csv`` and its trade list, and
     returns the numbers quoted on the Strategy Playbook page."""
-    from . import growth_lab as gl
-    root = Path(__file__).with_name("research_data")
+    from research import growth_lab as gl
+    root = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data")
     miss = ev[ev["surprise"] <= 0][["sym", "date"]].rename(columns={"date": "day"}).sort_values(["sym", "day"])
     miss.to_csv(root / "earnings_misses.csv", index=False, date_format="%Y-%m-%d")
     rf = pd.Series(gl.swing_engine.daily_cash(d["dates"], d["tbill"]), index=d["dates"])
@@ -537,7 +537,7 @@ def theme_portfolios(close: pd.DataFrame, spy: pd.Series, stages: pd.DataFrame, 
 def radar_replay(px: dict, spy: pd.Series) -> pd.DataFrame:
     """The Radar's own themes (picked in Oct 2026, so the list itself is hindsight) and the Micron/SanDisk case:
     when the stage reader first said Turning up and Running in the past three years, and what happened next."""
-    from . import speculation as sp
+    from sharkfin import speculation as sp
     C = px["Close"]
     out = []
     groups = {t.name: [p.ticker for p in t.plays] for t in sp.THEMES}

@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sharkfin import nq_gex_plays, nq_lab, nq_regimes, walkforward
+from sharkfin import walkforward
+from research import nq_gex_plays, nq_lab, nq_regimes
 
 
 def _market(n_days=700, seed=0):

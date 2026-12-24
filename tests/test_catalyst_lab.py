@@ -4,7 +4,7 @@ in breadth, earnings events and Kalshi odds."""
 import numpy as np
 import pandas as pd
 
-from sharkfin import catalyst_lab as cl
+from research import catalyst_lab as cl
 from sharkfin import factors, speculation
 
 

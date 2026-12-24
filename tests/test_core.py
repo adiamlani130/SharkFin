@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sharkfin import backtest, factors, forecasting, indicators, portfolio, risk, sentiment, valuation
+from sharkfin import factors, forecasting, indicators, portfolio, risk, sentiment, valuation
+from research import backtest
 
 
 # --------------------------------------------------------------------- indicators

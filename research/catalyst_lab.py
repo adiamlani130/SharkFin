@@ -1,7 +1,7 @@
 """Catalyst lab (Nov 2026): earnings beats, washed-out breadth, FDA decisions, Speculation Radar stages and Kalshi odds,
 each backtested on point-in-time data.
 
-Run ``python -m sharkfin.catalyst_lab DATA_DIR``. DATA_DIR holds:
+Run ``python -m research.catalyst_lab DATA_DIR``. DATA_DIR holds:
   * ohlcv.pkl   {"Open"|"High"|"Low"|"Close"|"Volume": dates x tickers}: every stock in the S&P 500 at some point
                 since 2005, the Nasdaq-100, the Speculation Radar plays, SPY/QQQ/IWM/XBI/IBB/RSP and ^VIX, daily since 2004
                 (Yahoo, split and dividend adjusted; rows where SPY did not trade are dropped)
@@ -35,7 +35,7 @@ import pandas as pd
 PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-11-06")
 COST_BPS = 10.0
-OUT = Path(__file__).with_name("research_data") / "catalyst_lab"
+OUT = (Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "catalyst_lab"
 ETFS = ("SPY", "QQQ", "IWM", "XBI", "IBB", "RSP")
 
 
@@ -59,7 +59,7 @@ def load(folder: str | Path) -> dict:
 
 
 def members(close: pd.DataFrame) -> pd.DataFrame:
-    from . import data
+    from sharkfin import data
     return data.sp500_members(close.index, close.columns).reindex(index=close.index, columns=close.columns) \
         .fillna(False).astype(bool)
 
@@ -364,7 +364,7 @@ def fda_table(st: pd.DataFrame) -> pd.DataFrame:
 
 def stage_panel(close: pd.DataFrame, spy: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Speculation Radar stages for every stock and day (vectorised ``speculation.stage``), plus the 52-week drawdown."""
-    from . import speculation as sp
+    from sharkfin import speculation as sp
     sma200 = close.rolling(200, min_periods=200).mean()
     vs200 = close / sma200 - 1
     r12 = close / close.shift(252) - 1
@@ -457,7 +457,7 @@ def stage_rules(close: pd.DataFrame, spy: pd.Series, mem: pd.DataFrame) -> tuple
 def theme_turn(close: pd.DataFrame, spy: pd.Series) -> pd.DataFrame:
     """Each Radar theme basket held always vs only while Turning up or Running. The baskets are today's picks, so
     holding them looks better than anyone could have done (hindsight); the rule's drawdown cut is the fair read."""
-    from . import speculation as sp
+    from sharkfin import speculation as sp
     rows = []
     for t in sp.THEMES:
         syms = [p.ticker for p in t.plays if p.ticker in close and close[p.ticker].notna().sum() > 300]

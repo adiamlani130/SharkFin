@@ -1,6 +1,6 @@
 """Neuroevolution lab: NEAT evolves trading signals straight from raw price and volume.
 
-Research only, nothing in the app imports this. Run ``python -m sharkfin.neuro_lab <track> <seed> [--null]``.
+Research only, nothing in the app imports this. Run ``python -m research.neuro_lab <track> <seed> [--null]``.
 
 Two tracks
 ----------
@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import neat_core as nc
+from research import neat_core as nc
 
 LAB = Path(".lab4")
 TRAIN = ("2006-01-01", "2016-12-31")
@@ -224,7 +224,7 @@ class StatArbTask:
     q = 0.10
 
     def __init__(self, px, null_seed=None, use_market=False):
-        from . import data as sd
+        from sharkfin import data as sd
         L_ = pickle.load(open(LAB / "lists.pkl", "rb"))
         C = px["Close"]
         cols = [t for t in dict.fromkeys(L_["stocks"]) if t in C and C[t].notna().sum() > 300]
@@ -319,7 +319,7 @@ class OverlayTask:
     STRATS = ("dive_zone", "tech_breakout_rider")
 
     def __init__(self, px, null_seed=None, use_market=True):
-        gr = pd.read_csv(Path(__file__).parent / "research_data" / "growth_returns.csv", index_col=0, parse_dates=True)
+        gr = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_returns.csv", index_col=0, parse_dates=True)
         C = px["Close"][["SPY"]]
         feats, valid = raw_features(*(px[k][["SPY"]] for k in ("Open", "High", "Low", "Close", "Volume")))
         extra = market_features(px, C.index)

@@ -12,8 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from . import indicators as ind
-from . import risk
+from sharkfin import indicators as ind
+from sharkfin import risk
 
 
 @dataclass

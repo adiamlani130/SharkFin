@@ -6,7 +6,7 @@ Three questions, all tested on point-in-time data with no look-ahead. Every rule
 
 Data: 20 years of daily prices for 1,136 tickers (every stock in the S&P 500 at any point since 2005, the Nasdaq-100, the Radar plays, 85 industry and theme ETFs, market ETFs, VIX and bond ETFs), and 32,681 earnings reports from stocks while they were in the S&P 500.
 
-Code: `sharkfin/edge_lab.py` (tests in `tests/test_edge_lab.py`), tables in `sharkfin/research_data/edge_lab/`, notes in `docs/EDGE_LAB.md`. App behaviour is unchanged.
+Code: `research/edge_lab.py` (tests in `tests/test_edge_lab.py`), tables in `sharkfin/research_data/edge_lab/`, notes in `docs/EDGE_LAB.md`. App behaviour is unchanged.
 
 ---
 

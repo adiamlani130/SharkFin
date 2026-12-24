@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sharkfin import sec_lab as sl
+from research import sec_lab as sl
 
 
 def test_pdufa_dates_only_future_dates_near_the_word():

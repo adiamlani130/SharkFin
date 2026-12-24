@@ -209,7 +209,7 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 .sf-today .hd {display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;}
 .sf-today .lb {font-size: 1.35rem; font-weight: 600; color: var(--sf-strong); letter-spacing: -0.01em;}
 .sf-today .tx {color: var(--sf-body); font-size: .92rem; line-height: 1.6; margin-top: 6px;}
-.sf-today .st {display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem 1.4rem; margin-top: 12px;
+.sf-today .st {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem 1.4rem; margin-top: 12px;
   font-variant-numeric: tabular-nums;}
 @container (max-width: 700px) {.sf-today .st {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 .sf-today .st div {border-top: 1px solid var(--sf-line); padding-top: 8px;}
