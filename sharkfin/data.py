@@ -61,25 +61,89 @@ def _call_file(key) -> Path:
     return CALL_DIR / code_version() / f"{name}-{hashlib.sha1(repr(key).encode()).hexdigest()[:20]}.pkl"
 
 
+CLOUD_MAX = 3_000_000  # bytes: bigger results stay on this server's disk only
+
+
+def _cloud_sign(blob: bytes) -> str:
+    """HMAC of a cached result with the server's Supabase key, so only this app's own writes are ever unpickled."""
+    import hashlib
+    import hmac
+
+    from . import store
+
+    cfg = store.supabase_config()
+    return hmac.new(cfg[1].encode(), blob, hashlib.sha256).hexdigest() if cfg else ""
+
+
+def _cloud_load(key, max_age: float):
+    """A heavy result saved in Supabase by any server (survives restarts and redeploys), if young enough."""
+    import base64
+    import zlib
+
+    from . import store
+
+    if not store.supabase_config():
+        return None
+    try:
+        rows = store._cloud_read(_call_file(key).stem, store.APP_ID + ":cache:" + code_version())
+        if not rows:
+            return None
+        r = rows[0]
+        if time.time() - float(r["t"]) >= max_age:
+            return None
+        blob = base64.b64decode(r["b"])
+        if not r.get("sig") or r["sig"] != _cloud_sign(blob):
+            return None
+        return float(r["t"]), pickle.loads(zlib.decompress(blob)), False
+    except Exception:
+        return None
+
+
+def _cloud_save(key, saved_at: float, val) -> None:
+    import base64
+    import zlib
+
+    from . import store
+
+    if not store.supabase_config():
+        return
+    try:
+        blob = zlib.compress(pickle.dumps(val, protocol=pickle.HIGHEST_PROTOCOL), 6)
+        if len(blob) > CLOUD_MAX:
+            return
+        store._cloud_write(_call_file(key).stem, store.APP_ID + ":cache:" + code_version(),
+                           [{"t": saved_at, "b": base64.b64encode(blob).decode(), "sig": _cloud_sign(blob)}])
+    except Exception as e:  # pragma: no cover - network
+        log.warning("couldn't save %s to Supabase: %s", key[0], e)
+
+
 def _call_load(key, max_age: float):
-    """The saved ``(saved_at, value, False)`` for ``key`` if it is younger than ``max_age``, else None."""
+    """The saved ``(saved_at, value, False)`` for ``key`` if it is younger than ``max_age``, else None: from this
+    server's disk, else from Supabase (copied to disk)."""
     path = _call_file(key)
     try:
         age = time.time() - path.stat().st_mtime
         if age >= max_age:
             path.unlink(missing_ok=True)
-            return None
+            return _cloud_load(key, max_age)
         with open(path, "rb") as f:
             saved_at, val = pickle.load(f)
         return saved_at, val, False
+    except FileNotFoundError:
+        hit = _cloud_load(key, max_age)
+        if hit:
+            _call_save(key, hit[0], hit[1], cloud=False)
+        return hit
     except Exception:
         return None
 
 
-def _call_save(key, saved_at: float, val) -> None:
+def _call_save(key, saved_at: float, val, cloud: bool = True) -> None:
     import os
     import shutil
 
+    if cloud:  # in the background: a slow Supabase write never holds up the page
+        threading.Thread(target=_cloud_save, args=(key, saved_at, val), daemon=True).start()
     path = _call_file(key)
     try:
         if not path.parent.exists():  # first save for this code version: drop the folders of older versions

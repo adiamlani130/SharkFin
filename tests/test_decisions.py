@@ -121,3 +121,19 @@ def test_user_theme_gets_a_radar_reading(price_panel):
     plays, themes = sp.radar(price_panel, None, [t])
     assert themes["key"].tolist() == [t.key] and len(plays) == 4
     assert sp.user_theme({"name": "", "tickers": ["A"]}) is None
+
+
+def test_cloud_cache_round_trip_and_rejects_tampering(monkeypatch, tmp_path):
+    from sharkfin import data
+    saved = {}
+    monkeypatch.setattr(store, "supabase_config", lambda: ("https://x.supabase.co", "secret-key"))
+    monkeypatch.setattr(store, "_cloud_write", lambda name, uid, rows: saved.__setitem__((name, uid), rows))
+    monkeypatch.setattr(store, "_cloud_read", lambda name, uid: saved.get((name, uid), []))
+    monkeypatch.setattr(data, "CALL_DIR", tmp_path)
+    key = ("scan", (1, 2), ())
+    data._cloud_save(key, 1e12, pd.DataFrame({"a": [1, 2]}))
+    hit = data._cloud_load(key, 1e13)
+    assert hit is not None and hit[1]["a"].tolist() == [1, 2]
+    (k, rows), = saved.items()
+    rows[0]["sig"] = "0" * 64
+    assert data._cloud_load(key, 1e13) is None
