@@ -451,6 +451,14 @@ def both_view():
                       hovermode="x unified")
     ui.plotly(fig, 380, key="pb_both_g")
 
+    with st.expander("Yearly health check", icon=":material/monitor_heart:"):
+        hc = pb.health(d)
+        st.dataframe(hc, hide_index=True, width="stretch", column_config={
+            c: st.column_config.NumberColumn(format="percent") for c in ("Last 12 months", "SPY, last 12 months",
+                                                                          "Percentile vs 2006-21")})
+        st.caption("The settings stay frozen. Once a year each strategy's last 12 months is compared with its own "
+                   "12-month returns before 2021: a year worse than 9 in 10 of those means re-test the rules on fresh "
+                   "data, never re-tune them to fit the bad year.")
     with st.expander("Less active: checking once a week instead of every day", icon=":material/event_repeat:"):
         st.dataframe(PASSIVE, hide_index=True, width="stretch", column_config={
             c: st.column_config.NumberColumn(format="percent") for c in ("2006-21 a year", "2021-26 a year",

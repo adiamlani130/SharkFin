@@ -159,3 +159,21 @@ def walk_forward_mix(d: pd.DataFrame, names=(LD, BR), step: float = 0.1) -> dict
                      "Sharpe": walkforward.sharpe(r, d["tbill"])})
     r = pd.concat(pieces).sort_index()
     return {"returns": r, "folds": pd.DataFrame(rows), "stats": stats(r, d["tbill"])}
+
+
+def health(d: pd.DataFrame, names=(LD, BR), spy: str = "S&P 500 (SPY)") -> pd.DataFrame:
+    """The yearly health check for frozen settings: each strategy's last 12 months against SPY and against its own
+    rolling 12-month returns in 2006-21. Below its 10th percentile (a worse year than 9 in 10 before) is a warning to
+    re-test it, not a reason to re-tune it."""
+    rows = []
+    for k in names:
+        r = sleeve(d, k).dropna()
+        roll = (1 + r).rolling(252).apply(np.prod, raw=True) - 1
+        hist = roll.loc[PICK[0]:PICK[1]].dropna()
+        last = float(roll.iloc[-1])
+        s_last = float((1 + sleeve(d, spy).dropna().iloc[-252:]).prod() - 1)
+        pct = float((hist < last).mean())
+        rows.append({"Strategy": k, "Last 12 months": last, "SPY, last 12 months": s_last, "Percentile vs 2006-21": pct,
+                     "Status": "Healthy" if pct >= 0.25 else "Weak year, still normal" if pct >= 0.10 else "Re-test it",
+                     "Through": r.index[-1].date()})
+    return pd.DataFrame(rows)
