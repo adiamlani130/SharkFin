@@ -88,6 +88,14 @@ hr {margin: 1.4rem 0 !important; border-color: var(--sf-line) !important;}
   letter-spacing: -0.018em; margin: 0; padding: 0 !important; line-height: 1.1; color: var(--sf-strong);}
 .sf-head p {color: var(--sf-muted); margin: .5rem 0 0 0; font-size: .93rem; max-width: 760px; line-height: 1.55;}
 @media (max-width: 640px) {.sf-head h1 {font-size: 1.9rem !important;}}
+.sf-tip {position: relative; display: inline-block; cursor: help; color: var(--sf-muted); font-size: .85rem;
+  border-bottom: 1px dotted var(--sf-muted); margin-left: .15rem;}
+.sf-tip .b {visibility: hidden; opacity: 0; position: absolute; z-index: 50; left: 0; top: 1.6rem; width: min(520px, 80vw);
+  padding: .7rem .85rem; border-radius: 10px; background: var(--sf-panel); border: 1px solid var(--sf-line-hover);
+  color: var(--sf-body); font-size: .86rem; line-height: 1.5; box-shadow: 0 14px 34px -14px rgba(var(--sf-shadow-rgb),.45);
+  transition: opacity .15s ease;}
+.sf-tip:hover .b, .sf-tip:focus .b {visibility: visible; opacity: 1;}
+.sf-head .sf-tip {font-size: .9rem; margin-left: 0; margin-top: .45rem;}
 
 /* ---------- sidebar ---------- */
 [data-testid="stSidebarNavLink"] {border-radius: 6px; transition: background .15s ease;}
@@ -582,8 +590,17 @@ def missing(v) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def tip(text: str, label: str = "ⓘ What this is") -> str:
+    """Numbers first: an explanation that shows on hover (or keyboard focus) instead of taking up the page."""
+    return f"<span class='sf-tip' tabindex='0'>{label}<span class='b'>{text}</span></span>"
+
+
+def note(text: str, label: str = "ⓘ How to read this"):
+    st.markdown(tip(text, label), unsafe_allow_html=True)
+
+
 def header(title: str, subtitle: str = ""):
-    sub = f"<p>{subtitle}</p>" if subtitle else ""
+    sub = tip(subtitle, "ⓘ What this page does") if subtitle else ""
     st.markdown(f"<div class='sf-head'><h1>{_html.escape(title)}</h1>{sub}</div>", unsafe_allow_html=True)
 
 

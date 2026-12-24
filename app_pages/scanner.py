@@ -152,7 +152,7 @@ def rated() -> pd.DataFrame:
 
 with tabs[0]:
     if tabs[0].open is not False:
-        st.markdown(f"<div class='sf-note'>{catalysts.CORE_LONG_INTRO}</div>", unsafe_allow_html=True)
+        ui.note(catalysts.CORE_LONG_INTRO, "ⓘ How the Shark list works")
         rat = rated() if use_fund else pd.DataFrame()
         if not use_fund:
             st.info("Turn on **Include company data** above to build the Shark list.")

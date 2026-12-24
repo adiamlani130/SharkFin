@@ -182,12 +182,12 @@ def basket_card(s_: dict):
 tabs = st.tabs(["Build and test", "Compare strategies", "Dive Zone (S&P 500)"])
 
 def build_tab():
-    st.markdown(f"<div class='sf-note'><b>How the test works.</b> It uses one bar per trading day: the rules are checked "
+    ui.note(f"<b>How the test works.</b> It uses one bar per trading day: the rules are checked "
                 f"at each day's close, and a buy or sell happens at the next day's open. <b>History</b> (top of the "
                 f"page) is how far back it goes, {period} here. Every length is in trading days (about 21 a month, 252 a "
                 "year). The numbers you set are a starting point: each year the test tries them at 80%, 100% and 120%, "
                 "keeps whichever worked best over the previous three years, and trades the next year with it, so the "
-                "result is never fitted to the years it reports.</div>", unsafe_allow_html=True)
+                "result is never fitted to the years it reports.", "ⓘ How the test works (daily bars, trading days)")
     if ai.available():
         with st.container(border=True):
             idea = st.text_area("Describe a strategy in plain English", key="lab_idea", height=70,
@@ -496,15 +496,15 @@ def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: f
 
 
 def leader_dip_tab():
-    st.markdown(
-        "<div class='sf-note'><b>Dive Zone</b>, SharkFin's swing system (signals on the Strategy Playbook). It buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
+    ui.note(
+        "<b>Dive Zone</b>, SharkFin's swing system (signals on the Strategy Playbook). It buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
         "among the 30% strongest in the S&amp;P 500 over 6 months, if it has at least one quality point (a deep dip, a "
         "stock well off its high, a sector selloff or VIX above 20), and it has not missed earnings estimates in "
         "the last 30 trading days, with a limit order 3% under the signal close. It "
         "sells at a profit target of the signal close + 1.5 ATR, or at the next open once the 2-day RSI closes above 70, "
         "the stock closes under its 200-day, or 10 days pass. It opens trades while SPY is above its 200-day or VIX is "
-        "above 25, holds 7 at a time, and parks idle cash in SPY. Strategy Playbook explains why it works.</div>",
-        unsafe_allow_html=True)
+        "above 25, holds 7 at a time, and parks idle cash in SPY. Strategy Playbook explains why it works.",
+        "ⓘ The Dive Zone rules")
     q = st.columns(4)
     universe = q[0].selectbox("Stocks", ["S&P 500", "Nasdaq-100"], key="ld_uni", persist_state="session")
     years = q[1].segmented_control("History", ["10y", "20y"], default="10y", key="ld_years", persist_state="session") or "10y"
