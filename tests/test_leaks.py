@@ -24,6 +24,8 @@ ALLOWED_NEGATIVE_SHIFTS = {
     "research/neuro_lab.py": 4,     # fitness targets: next opens a position is filled at and exits at
     "research/frontier.py": 3,      # forward paper record: the next open/close a frozen signal is filled at
     "sharkfin/vault.py": 2,         # broken-feed check: a 25%+ day that snaps straight back the next day (data cleaning)
+    "research/sharpe_lab.py": 3,    # calendar only: whether the next session is a turn-of-month / month-end day
+    "research/overnight_lab.py": 4,  # the night after a close-time decision; lead-lag's next-bar entry and exit opens
 }
 
 
