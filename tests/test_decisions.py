@@ -1,6 +1,7 @@
 """Creator login, the Strategy Lab luck test and the plain-English rule validator."""
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from sharkfin import ai, builder, store
@@ -37,3 +38,15 @@ def test_rules_validator_drops_unknowns_and_clamps():
     assert s["entry"][0]["n"] == 2 and s["entry"][1]["rn"] == 200 and s["entry"][1]["n"] is None
     assert s["stop"] == 50 and s["max_days"] == 0 and s["market_filter"]
     assert builder.describe_strategy(s) if hasattr(builder, "describe_strategy") else True
+
+
+def test_dcf_scenarios_and_exit_multiple():
+    from sharkfin import valuation
+    plain = valuation.dcf(100.0, 0.08, 0.09, 0.025, 0.0, 10.0)
+    with_exit = valuation.dcf(100.0, 0.08, 0.09, 0.025, 0.0, 10.0, exit_multiple=10.0)
+    assert with_exit.value_per_share < plain.value_per_share  # 10x is below the Gordon multiple at 9% / 2.5%
+    sc = valuation.dcf_scenarios(100.0, 0.08, 0.09, 0.025, 0.0, 10.0, 5, 18.0)
+    assert sc["Bear"].value_per_share < sc["Base"].value_per_share < sc["Bull"].value_per_share
+    assert sc["Weighted"] == pytest.approx(0.25 * sc["Bear"].value_per_share + 0.5 * sc["Base"].value_per_share
+                                           + 0.25 * sc["Bull"].value_per_share)
+    assert 8 <= valuation.exit_multiple("Technology") <= 30

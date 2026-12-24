@@ -344,23 +344,36 @@ with tabs[1]:
         w = valuation.wacc(mcap, total_debt, beta, rf, erp, valuation._v(fin.interest_expense()), fin.effective_tax_rate())
         valid_dcf = np.isfinite(fcf0) and fcf0 > 0 and np.isfinite(shares) and shares > 0 and w.wacc > tg + 0.005
         if valid_dcf:
-            res = valuation.dcf(fcf0, growth, w.wacc, tg, net_debt, shares, hg_years, 5)
-            implied_g = valuation.reverse_dcf(price, fcf0, w.wacc, tg, net_debt, shares)
-            sims = valuation.monte_carlo_dcf(fcf0, growth, w.wacc, tg, net_debt, shares)
+            exit_x = valuation.exit_multiple(inf.get("sector"))
+            scen = valuation.dcf_scenarios(fcf0, growth, w.wacc, tg, net_debt, shares, hg_years, exit_x)
+            res = scen["Base"]
+            implied_g = valuation.reverse_dcf(price, fcf0, w.wacc, tg, net_debt, shares, exit_x)
+            sims = valuation.monte_carlo_dcf(fcf0, growth, w.wacc, tg, net_debt, shares, exit_x=exit_x)
             p_under = float((sims > price).mean())
-            dcf_out = {"value": res.value_per_share, "upside": res.value_per_share / price - 1, "wacc": w.wacc,
+            wv = scen["Weighted"]
+            dcf_out = {"value": wv, "upside": wv / price - 1, "wacc": w.wacc, "exit_multiple": exit_x,
+                       "scenarios": {k: scen[k].value_per_share for k in valuation.SCENARIOS},
                        "growth": growth, "terminal_growth": tg, "implied_growth": implied_g, "p_undervalued": p_under,
                        "terminal_share_of_ev": res.terminal_share, "fcf0": fcf0,
                        "mc_p10": float(np.percentile(sims, 10)), "mc_p90": float(np.percentile(sims, 90))}
+            scen_in = valuation.scenario_inputs(growth, w.wacc, tg, exit_x)
             ui.metrics([
-                {"label": "DCF value", "value": ui.fmt_money(res.value_per_share),
-                 "delta": ui.fmt_pct(dcf_out["upside"], 1, True)},
+                {"label": f"{k} case ({valuation.SCENARIOS[k]:.0%})", "value": ui.fmt_money(scen[k].value_per_share),
+                 "delta": ui.fmt_pct(scen[k].value_per_share / price - 1, 0, True),
+                 "help": f"Growth {scen_in[k][0]:.1%} for {hg_years} years, discount rate {scen_in[k][1]:.1%}, exit at "
+                         f"{scen_in[k][2]:.0f}x free cash flow."} for k in valuation.SCENARIOS
+            ] + [{"label": "Weighted DCF value", "value": ui.fmt_money(wv), "delta": ui.fmt_pct(dcf_out["upside"], 1, True),
+                  "help": "25% bear + 50% base + 25% bull. This is the DCF number used in the fair value."}], key="dcf_scen")
+            ui.metrics([
                 {"label": "WACC", "value": ui.fmt_pct(w.wacc, 2),
                  "help": f"Cost of equity {w.cost_of_equity:.1%} (CAPM) and after-tax cost of debt {w.cost_of_debt_after_tax:.1%}, "
                          f"weighted by market values. The 10-year Treasury is {rf:.2%}."},
                 {"label": "Growth priced in", "value": ui.fmt_pct(implied_g), "help": tip("implied_growth")},
                 {"label": "Odds undervalued", "value": ui.fmt_pct(p_under, 0), "help": tip("p_undervalued")},
                 {"label": "Starting FCF", "value": ui.fmt_money(fcf0), "help": f"Source: {fcf_src}."},
+                {"label": "Exit multiple", "value": ui.fmt_x(exit_x, 0) if np.isfinite(exit_x) else None,
+                 "help": "The value after year 10 is the average of two methods: growing forever at the long-run rate, "
+                         "and selling at the sector's typical enterprise value / free cash flow (2010-26 median)."},
             ], key="dcf")
             if np.isfinite(implied_g):
                 gap = "more" if implied_g > growth else "less"
