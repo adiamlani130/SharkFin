@@ -782,11 +782,17 @@ def alerts_box():
         sig = c[0].toggle("New Dive Zone / Breakout buys", cfg["signals"], key="sf_al_sig")
         hold = c[1].toggle("Exit signals on my holdings", cfg["holdings"], key="sf_al_hold")
         thr = c[2].toggle("Threat level rises or is HIGH", cfg["threat"], key="sf_al_thr")
+        c = st.columns(3)
+        mine = c[0].toggle("My Strategy Lab rules", cfg["mine"], key="sf_al_mine",
+                           help="Buy / sell readings from the strategy you saved in Strategy Lab, on your watchlist and holdings.")
+        earn = c[1].toggle("Earnings tomorrow on my holdings", cfg["earnings"], key="sf_al_earn")
+        shark = c[2].toggle("Shark list changes (monthly)", cfg["shark"], key="sf_al_shark")
         b = st.columns(2)
         if b[0].button("Save alerts", type="primary", key="sf_al_save"):
             if not alerts.valid_topic(topic):
                 st.error("Use 16-64 letters, numbers, - or _.")
-            elif _save("alerts", [{"topic": topic, "signals": sig, "holdings": hold, "threat": thr}]):
+            elif _save("alerts", [{"topic": topic, "signals": sig, "holdings": hold, "threat": thr,
+                                              "mine": mine, "earnings": earn, "shark": shark}]):
                 st.success("Saved. You'll get alerts after the next close.")
         if b[1].button("Send a test", key="sf_al_test"):
             ok = alerts.send(topic, "SharkFin test", "Alerts are working. You'll hear from SharkFin after the close.")

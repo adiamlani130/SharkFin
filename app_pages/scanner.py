@@ -2,12 +2,11 @@
 SharkFin's 2010-26 study found about ranking stocks."""
 
 
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from sharkfin import catalysts, data, factors, ratings, ui
+from sharkfin import catalysts, data, factors, ratings, tracking, ui
 
 ui.header("Top Performers",
           "Rates every stock in an index against its own sector on value, quality and momentum (the Shark Score), and "
@@ -179,6 +178,8 @@ with tabs[0]:
                                             "volatility": st.column_config.NumberColumn("Volatility", format="percent")})
                 st.caption("Hold 15-25 of these across different sectors and re-check every month or two rather than "
                            "concentrating. Check each one on Research & Valuation before buying.")
+                if uni_name == "S&P 500":  # the live record follows the S&P 500 list only
+                    tracking.record(list(show.index[:25]), show["Price"].to_dict())
 
 with tabs[1]:
     if tabs[1].open is not False:
@@ -204,33 +205,24 @@ with tabs[1]:
             st.download_button("Download ratings (CSV)", rat[["Name", "Sector", "Price", *cols]].to_csv().encode(),
                                "sharkfin_ratings.csv", "text/csv")
 
-CHECK = pd.read_csv(Path(__file__).resolve().parents[1] / "sharkfin" / "research_data" / "ranking_check.csv")
-PORTFOLIOS = pd.DataFrame([
-    {"Portfolio (monthly, 0.1% costs)": "S&P 500 (SPY)", "2010-21 a year": 0.152, "2021-26 a year": 0.112, "Worst drop 2021-26": -0.224},
-    {"Portfolio (monthly, 0.1% costs)": "Every member, equal weight", "2010-21 a year": 0.155, "2021-26 a year": 0.087, "Worst drop 2021-26": -0.182},
-    {"Portfolio (monthly, 0.1% costs)": "Top 25 Shark Scores", "2010-21 a year": 0.134, "2021-26 a year": 0.099, "Worst drop 2021-26": -0.191},
-    {"Portfolio (monthly, 0.1% costs)": "Shark list (rules, then top 25)", "2010-21 a year": 0.120, "2021-26 a year": 0.062, "Worst drop 2021-26": -0.149},
-])
-
 with tabs[2]:
     if tabs[2].open is not False:
         st.markdown(
-            "<div class='sf-card'><div class='row'><b>No ranking picked next year's winners.</b> Every month since 2010 we "
-            "ranked the stocks that were in the S&amp;P 500 at the time, using company figures from SEC filings as they "
-            "were known then, and checked the next 12 months. Each multiple alone, value, quality, momentum, the Shark "
-            "Score and a machine-learning blend of all of them came out near zero (a rank correlation of 0.05 would "
-            "already be a strong signal), and none held in both 2010-21 and 2021-25.</div>"
-            "<div class='row'><b>The safety rules do something useful:</b> they halve the odds of a big loss. Of the "
-            "Shark list's picks, 6% lost a fifth or more over the next year in 2010-21 and 8% in 2021-25, against 10% "
-            "and 14% of all members, while the average pick did about as well as the average stock.</div>"
-            "<div class='row'><b>As a portfolio it trails SPY</b>, so use the list to choose individual long-term "
-            "holdings, and the Strategy Playbook for an edge over the market.</div></div>", unsafe_allow_html=True)
-        st.dataframe(CHECK, hide_index=True, width="stretch", column_config={
-            "Ranking": st.column_config.TextColumn(width="large"),
-            "2010-21": st.column_config.NumberColumn(format="%+.3f", help="Average monthly rank correlation between the "
-                                                     "ranking and the next 12 months' returns (0 = no relation)."),
-            "2021-25": st.column_config.NumberColumn(format="%+.3f")})
-        st.dataframe(PORTFOLIOS, hide_index=True, width="stretch", column_config={
-            c: st.column_config.NumberColumn(format="percent") for c in PORTFOLIOS.columns[1:]})
+            "<div class='sf-card'><div class='row'><b>It avoids disasters; it doesn't beat the market.</b> Replayed on "
+            "S&amp;P 500 members since 2010: 6-8% of the list's picks lost a fifth or more within a year, against "
+            "10-14% of all stocks. As a portfolio it made about 6% a year in 2021-26 while SPY made 11%, and no ranking "
+            "we tested picked next year's winners. Use it to choose long-term holdings; use the Strategy Playbook for an "
+            "edge.</div></div>", unsafe_allow_html=True)
+        perf = tracking.performance()
+        st.markdown("**Live record**")
+        if perf.empty:
+            st.caption("Each month's S&P 500 Shark list is saved the first time someone scans that month, then graded "
+                       "against SPY here as the months pass.")
+        else:
+            tot = (1 + perf["Shark list"].fillna(0)).prod() - 1, (1 + perf["SPY"]).prod() - 1
+            st.caption(f"Since {perf['Month'].iloc[0]}: the Shark list {tot[0]:+.1%}, SPY {tot[1]:+.1%} "
+                       "(each month's list held equally weighted until the next one; the latest month is still open).")
+            st.dataframe(perf.drop(columns=["Open"]), hide_index=True, width="stretch", column_config={
+                c: st.column_config.NumberColumn(format="percent") for c in ("Shark list", "SPY", "Difference")})
 
 ui.disclaimer()

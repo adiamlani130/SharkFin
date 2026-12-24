@@ -797,8 +797,12 @@ if ai.available():
                     "news and the price data) and writes a structured research note.")
         notes = st.session_state.setdefault("_ai_notes", {})  # one note per stock for this visit: each costs a call
         note = notes.get(sym)
-        if st.button("Write it again" if note else "Write research note", type="secondary" if note else "primary",
-                     key="ai_note"):
+        bc = st.columns([1, 1, 3])
+        quick = bc[0].button("Write it again" if note else "Write research note", type="secondary" if note else "primary",
+                             key="ai_note", help="Claude Sonnet: a solid note in under a minute.")
+        deep = bc[1].button("Deep dive (Opus)", key="ai_note_deep",
+                            help="Claude Opus: slower and about twice the cost, for a stock you're seriously considering.")
+        if quick or deep:
             panel = ind.compute_all(hist)
             dossier = {
                 "symbol": sym, "name": name, "sector": inf.get("sector"), "industry": inf.get("industry"),
@@ -822,7 +826,7 @@ if ai.available():
                 "headlines": [{"title": a["title"], "sentiment": round(a["sentiment"], 2), "publisher": a.get("publisher")}
                               for a in ranked[:15]],
             }
-            notes[sym] = st.write_stream(ai.stream_report(dossier))
+            notes[sym] = st.write_stream(ai.stream_report(dossier, deep=deep))
         elif note:
             st.markdown(note)
 

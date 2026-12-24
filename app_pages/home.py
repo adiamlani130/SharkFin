@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, live, market_today as mt, sentiment, threat, ui
+from sharkfin import data, live, market_today as mt, mystrategy, sentiment, threat, ui
 
 status, ny = data.market_status()
 ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
@@ -194,6 +194,20 @@ with left:
                 st.caption("Strategy signals appear here once today's scan of the S&P 500 finishes (about a minute).")
     else:
         st.info("Your watchlist is empty. Add stocks from Research & Valuation or the Portfolio page.")
+    mine = st.session_state.get("my_strategy") or mystrategy.saved(ui.load_list(mystrategy.LIST))
+    held_wl = list(dict.fromkeys(list(wl) + [str(r.get("symbol", "")).upper() for r in st.session_state.portfolio
+                                            if isinstance(r, dict) and r.get("symbol")]))
+    if mine and held_wl:
+        st.session_state.my_strategy = mine
+        rd = mystrategy.readings(mine, tuple(held_wl[:25]))
+        hits = rd[rd["Reading"] != ""]
+        st.markdown("**My strategy today**")
+        if hits.empty:
+            st.caption(f"No buy or sell readings on your {len(rd)} watchlist and portfolio stocks at the last close.")
+        else:
+            st.markdown(" ".join(ui.pill(f"{r.Symbol}: {r.Reading.lower()}", "pos" if r.Reading == "Buy" else "neg")
+                                 for r in hits.itertuples()), unsafe_allow_html=True)
+            st.caption("From the rules you saved in Strategy Lab, at the last close.")
 with right:
     st.subheader("Headlines")
     agg = sentiment.aggregate_sentiment(arts[:40])

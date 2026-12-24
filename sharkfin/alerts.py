@@ -28,7 +28,8 @@ from . import data, store, threat
 
 NTFY = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 ORDER = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
-DEFAULTS = {"topic": "", "signals": True, "holdings": True, "threat": True}
+DEFAULTS = {"topic": "", "signals": True, "holdings": True, "threat": True, "mine": True, "earnings": True,
+            "shark": True}
 
 
 def new_topic() -> str:
@@ -123,13 +124,48 @@ def threat_line(th: threat.Threat | None, last_level: str | None) -> tuple[str |
     return f"Threat level {arrow} ({th.score:.0f}/100). {why}", th.level == "HIGH"
 
 
-def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None) -> tuple[str, str, str, str | None]:
+def upcoming_reports(symbols: list[str], days: int = 1) -> list[str]:
+    """Holdings that report earnings within ``days`` calendar days (from Yahoo's earnings dates)."""
+    if not symbols:
+        return []
+    nxt = threat.next_earnings(data.infos(tuple(symbols)))
+    end = pd.Timestamp.now().normalize() + pd.Timedelta(days=days + 1)
+    return [f"{s} ({d:%a %b %d})" for s, d in sorted(nxt.items(), key=lambda x: x[1]) if d < end]
+
+
+def strategy_lines(strategy: dict | None, symbols: list[str]) -> list[str]:
+    """Today's buy / sell readings from the user's own Strategy Lab rules on their watchlist and holdings."""
+    if not strategy or not symbols:
+        return []
+    from . import mystrategy
+
+    rd = mystrategy.readings(strategy, tuple(symbols[:25]))
+    buys = rd.loc[rd["Reading"] == "Buy", "Symbol"].tolist()
+    sells = rd.loc[rd["Reading"] == "Sell", "Symbol"].tolist()
+    out = []
+    if buys:
+        out.append("Your strategy says buy: " + ", ".join(buys))
+    if sells:
+        out.append("Your strategy says sell: " + ", ".join(sells))
+    return out
+
+
+def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None, watchlist: list | None = None,
+            strategy: dict | None = None, shark_change: str | None = None) -> tuple[str, str, str, str | None]:
     """(title, body, priority, new_level) for one user; body is "" when there's nothing worth a ping."""
     st_ = {**DEFAULTS, **(settings or {})}
     lines, urgent, level = [], False, None
     if st_["signals"]:
         lines += signal_lines(sig)
     held = sorted({str(r.get("symbol", "")).upper() for r in portfolio if isinstance(r, dict) and r.get("symbol")})
+    if st_["mine"]:
+        lines += strategy_lines(strategy, list(dict.fromkeys(held + [str(w).upper() for w in watchlist or []])))
+    if st_["earnings"] and held:
+        rep = upcoming_reports(held)
+        if rep:
+            lines.append("Reporting earnings soon: " + ", ".join(rep))
+    if st_["shark"] and shark_change:
+        lines.append(shark_change)
     if st_["holdings"] and held:
         ex = holding_exits(held, sig)
         if ex:
@@ -148,6 +184,28 @@ def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None) 
 # ---------------------------------------------------------------------------
 # The daily run
 # ---------------------------------------------------------------------------
+
+
+def latest_shark_month() -> str | None:
+    from . import tracking
+
+    h = tracking.history()
+    return h[-1]["month"] if h else None
+
+
+def shark_line(seen_month: str | None) -> str | None:
+    """One line on how this month's Shark list changed from last month's, once per new month."""
+    from . import tracking
+
+    h = tracking.history()
+    if len(h) < 2 or h[-1]["month"] == seen_month:
+        return None
+    new, old = set(h[-1]["symbols"]), set(h[-2]["symbols"])
+    joined, left = sorted(new - old), sorted(old - new)
+    if not (joined or left):
+        return None
+    return (f"Shark list for {h[-1]['month']}: " + (f"joined {', '.join(joined)}" if joined else "") +
+            ("; " if joined and left else "") + (f"left {', '.join(left)}" if left else ""))
 
 
 def run(dry: bool = False) -> int:
@@ -172,8 +230,13 @@ def run(dry: bool = False) -> int:
             who = store.Identity("cloud", uid)
             try:
                 portfolio = store.load("portfolio", who)
-                last = (states.get(uid) or [{}])[0].get("level") if states.get(uid) else None
-                title, body, prio, level = compose(s, portfolio, sig, last)
+                state = (states.get(uid) or [{}])[0] if states.get(uid) else {}
+                last = state.get("level")
+                from . import mystrategy
+
+                shark = shark_line(state.get("shark_month"))
+                title, body, prio, level = compose(s, portfolio, sig, last, store.load("watchlist", who),
+                                                   mystrategy.saved(store.load(mystrategy.LIST, who)), shark)
             except Exception as e:  # one user's bad data never stops the rest
                 print(f"A user was skipped ({e.__class__.__name__}).")
                 continue
@@ -184,8 +247,10 @@ def run(dry: bool = False) -> int:
             if not dry:
                 if body:
                     sent += send(s["topic"], title, body, prio, "warning" if prio == "high" else "shark")
-                if level:
-                    store.save("alert_state", [{"level": level}], who)
+                if level or shark:
+                    store.save("alert_state", [{**state, "level": level or last,
+                                                "shark_month": latest_shark_month() if shark else
+                                                state.get("shark_month")}], who)
         print(f"Per-user alerts: {users} user(s) checked, {pings} with something to send.")
     else:
         print("Supabase not configured: skipping per-user alerts.")

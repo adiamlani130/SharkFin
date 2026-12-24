@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from sharkfin import builder, data, leader_dip, live, ui
+from sharkfin import ai, builder, data, leader_dip, live, mystrategy, ui
 from sharkfin.explain import tip
 
 ui.header("Strategy Lab",
@@ -150,6 +150,34 @@ def condition_rows(kind: str):
         box.caption("→ " + builder.describe(c)[0].upper() + builder.describe(c)[1:] + ".")
 
 
+BASKET = ("SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN", "JPM", "XOM", "JNJ", "KO", "CAT", "WMT")
+
+
+def basket_card(s_: dict):
+    """The rules on a fixed mix of 12 stocks and ETFs first: one stock can make any rule look good."""
+    with st.spinner("Testing the rules on 12 stocks and ETFs…"):
+        b = multi_run(BASKET, period, rules_key(s_), float(cost), float(rf))
+    if b.empty:
+        return
+    beat = int((b["Beat B&H"] == "Yes").sum())
+    med_s, med_b = b["Strategy / yr"].median(), b["Buy & hold / yr"].median()
+    dd_s, dd_b = b["Worst drop"].median(), b["B&H worst drop"].median()
+    tone = "buy" if beat >= len(b) / 2 else "sell" if beat <= len(b) / 4 else ""
+    st.markdown(
+        f"<div class='sf-card {tone}'><div class='t'>On 12 stocks and ETFs: beat buy-and-hold on {beat} of {len(b)}</div>"
+        f"<div class='row'>Median {ui.fmt_pct(med_s, 1)} a year vs {ui.fmt_pct(med_b, 1)} for buying and holding; "
+        f"median worst drop {ui.fmt_pct(dd_s, 0)} vs {ui.fmt_pct(dd_b, 0)}. "
+        + ("The rules hold up across very different stocks." if tone == "buy" else
+           "Mostly worse than holding: treat a good result on one stock below with suspicion." if tone == "sell" else
+           "Mixed: it helps on some stocks and hurts on others.")
+        + f"</div><div class='row sf-muted'>{', '.join(BASKET)}</div></div>", unsafe_allow_html=True)
+    with st.expander("Each of the 12"):
+        st.dataframe(b, hide_index=True, width="stretch", column_config={
+            c: st.column_config.NumberColumn(format="percent") for c in
+            ("Strategy / yr", "Buy & hold / yr", "Worst drop", "B&H worst drop", "Winning trades")})
+    st.markdown(f"**On {sym}**")
+
+
 # ---------------------------------------------------------------------------
 tabs = st.tabs(["Build and test", "Compare strategies", "Dive Zone (S&P 500)"])
 
@@ -160,6 +188,27 @@ def build_tab():
                 "year). The numbers you set are a starting point: each year the test tries them at 80%, 100% and 120%, "
                 "keeps whichever worked best over the previous three years, and trades the next year with it, so the "
                 "result is never fitted to the years it reports.</div>", unsafe_allow_html=True)
+    if ai.available():
+        with st.container(border=True):
+            idea = st.text_area("Describe a strategy in plain English", key="lab_idea", height=70,
+                                placeholder="e.g. Buy when the 50-day average crosses above the 200-day and RSI is "
+                                            "under 70; sell if it falls 8% or the 50-day crosses back under.",
+                                persist_state="session")
+            if st.button("Turn into rules", key="lab_idea_go", disabled=not idea.strip()):
+                with st.spinner("Reading your idea…"):
+                    strat, summary, unsupported = ai.rules_from_text(idea.strip(), builder.INDICATORS, builder.OPS)
+                if strat is None:
+                    st.session_state.lab_idea_msg = ("warn", unsupported)
+                else:
+                    for c in strat["entry"] + strat["exit"]:
+                        c["id"] = next(_ids)
+                    st.session_state.lab_strategy = strat
+                    st.session_state.lab_ver = st.session_state.get("lab_ver", 0) + 1
+                    st.session_state.lab_idea_msg = ("ok", summary + (f" Left out: {unsupported}" if unsupported else ""))
+            kind, msg = st.session_state.get("lab_idea_msg", ("", ""))
+            if msg:
+                (st.success if kind == "ok" else st.warning)(msg + (" Check the rules below; you can edit any of them."
+                                                                    if kind == "ok" else ""))
     names = list(builder.TEMPLATES)
     t1, t2 = st.columns([2, 5], vertical_alignment="bottom")
     pick = t1.selectbox("Start from", names, index=None, placeholder="Load a ready-made strategy…", key="lab_tpl",
@@ -204,6 +253,7 @@ def build_tab():
     except ValueError as e:
         st.warning(f"{e} Pick a longer history or shorter indicator lengths.")
         return
+    basket_card(s)
     stt = res["stats"]
     tr, open_trade = split_open_trade(res, hist.index[-1])
     stt["Trades"] = int(len(tr))
@@ -262,12 +312,31 @@ def build_tab():
             why = ("So nearly all of the gain came from the stock rising, not from the rules' timing. Average-crossing "
                    "rules mostly make money by staying in a stock that rises over time and stepping aside in long "
                    "declines, which cuts the worst drops more than it adds return.")
+        luck = builder.luck_test(hist["Close"].pct_change(fill_method=None).reindex(res["returns"].index), exp,
+                                 stt["Avg days held"], stt["Total return"], rf)
+        luck_txt = ("" if not np.isfinite(luck) else
+                    f" <b>Luck test:</b> {luck:.0%} of 500 random schedules (same stock, same share of time, similar "
+                    "trade lengths) did as well. " + ("Under 10%: the timing is unlikely to be luck." if luck < 0.1 else
+                                                     "Around half or more: a coin flip would have done as well."
+                                                     if luck >= 0.4 else "Not convincing either way."))
         st.markdown(
             f"<div class='sf-card'><div class='t'>Why did it make money?</div><div class='row'>{sym} itself rose "
             f"{ui.fmt_pct(bh, 1)} a year over these years, and the rules held it {exp:.0%} of the time. Holding it for "
             f"that share of the time at random (cash earning interest otherwise) would have made about "
             f"{ui.fmt_pct(same_time, 1)} a year. The rules made {ui.fmt_pct(mine, 1)}, so their timing added "
-            f"<b>{edge * 100:+.1f} points a year</b>. {why}</div></div>", unsafe_allow_html=True)
+            f"<b>{edge * 100:+.1f} points a year</b>. {why}{luck_txt}</div></div>", unsafe_allow_html=True)
+    sv = st.columns([1, 3], vertical_alignment="center")
+    if sv[0].button("Save as my strategy", icon=":material/bookmark:", key="lab_save_mine"):
+        rules = {k: v for k, v in s.items() if k not in ("about",)}
+        rules = {**rules, "entry": [{k: v for k, v in c.items() if k != "id"} for c in s["entry"]],
+                 "exit": [{k: v for k, v in c.items() if k != "id"} for c in s["exit"]]}
+        st.session_state.my_strategy = rules
+        kept = ui.save_list(mystrategy.LIST, [{"rules": rules, "summary": f"Buy when {buy_txt}; sell when {sell_txt}.",
+                                               "saved": str(pd.Timestamp.now().date())}])
+        st.toast("Saved. The Dashboard checks it on your watchlist and holdings every day" +
+                 (", and your phone alerts include it." if kept else " (sign in to keep it after this visit)."))
+    sv[1].caption("Your saved strategy is checked every day on your watchlist and holdings: on the Dashboard, and in "
+                  "your phone alerts if you've set them up.")
     tuned_txt = (f"Tuned each year from 80-120% of your numbers: {', '.join(res['knobs'])}." if res["knobs"]
                  else "No numbers to tune, so your rules ran as set in every test year.")
     ui.walk_forward_table(res, "lab_wf", tuned_txt)
@@ -428,8 +497,7 @@ def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: f
 
 def leader_dip_tab():
     st.markdown(
-        "<div class='sf-note'><b>Dive Zone</b>, SharkFin's swing system and the one behind Top Performers → Swing "
-        "setups. It buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
+        "<div class='sf-note'><b>Dive Zone</b>, SharkFin's swing system (signals on the Strategy Playbook). It buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
         "among the 30% strongest in the S&amp;P 500 over 6 months, if it has at least one quality point (a deep dip, a "
         "stock well off its high, a sector selloff or VIX above 20), and it has not missed earnings estimates in "
         "the last 30 trading days, with a limit order 3% under the signal close. It "

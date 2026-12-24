@@ -230,3 +230,32 @@ create table if not exists public.{TABLE} (
 alter table public.{TABLE} enable row level security;
 grant select, insert, update on public.{TABLE} to service_role;
 """
+
+
+# ---------------------------------------------------------------------------
+# App-wide records shared by every visitor (Shark list history, saved heavy results)
+# ---------------------------------------------------------------------------
+
+APP_ID = "_sharkfin_app"
+
+
+def app_load(name: str) -> list:
+    """An app-wide list: in Supabase when it's set up (survives restarts and redeploys), else a local file.
+    Returns [] when it can't be read."""
+    try:
+        if supabase_config():
+            return _cloud_read(name, APP_ID)
+        return _read_file(DATA_DIR / "app" / f"{name}.json")
+    except Exception:
+        return []
+
+
+def app_save(name: str, rows: list) -> bool:
+    try:
+        if supabase_config():
+            _cloud_write(name, APP_ID, rows)
+        else:
+            _write_file(DATA_DIR / "app" / f"{name}.json", rows)
+        return True
+    except Exception:
+        return False
