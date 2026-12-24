@@ -24,7 +24,8 @@ from pathlib import Path
 import requests
 
 DATA_DIR = Path(".sharkfin")
-USER_LISTS = frozenset({"portfolio", "watchlist", "my_swing_strategy", "swing_choice", "alerts", "alert_state"})
+USER_LISTS = frozenset({"portfolio", "watchlist", "my_swing_strategy", "swing_choice", "alerts", "alert_state",
+                        "my_themes"})
 TABLE = "sharkfin_user_data"
 TIMEOUT = 8
 

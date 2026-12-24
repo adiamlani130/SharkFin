@@ -113,3 +113,11 @@ def test_stress_test_and_warnings():
     assert covid["Your mix"] == pytest.approx(0.5 * -0.3 + 0.5 * -0.6, abs=0.02) and covid["Estimated from beta"] == "NEW"
     w = portfolio.exposure_warnings(pd.Series({"A": 0.6, "B": 0.4}), pd.Series({"A": "Tech", "B": "Tech"}), beta=1.5)
     assert len(w) == 3
+
+
+def test_user_theme_gets_a_radar_reading(price_panel):
+    from sharkfin import speculation as sp
+    t = sp.user_theme({"name": "My idea", "tickers": list(price_panel.columns[:4]), "note": "x"})
+    plays, themes = sp.radar(price_panel, None, [t])
+    assert themes["key"].tolist() == [t.key] and len(plays) == 4
+    assert sp.user_theme({"name": "", "tickers": ["A"]}) is None
