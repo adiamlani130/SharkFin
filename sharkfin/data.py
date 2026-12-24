@@ -613,6 +613,36 @@ def earnings_history(symbol: str, limit: int = 28) -> pd.DataFrame:
     return pd.DataFrame()
 
 
+@ttl_cache(3600)
+def straddle_move(symbol: str, after: str) -> dict:
+    """What options price in for the first expiry on or after ``after`` (YYYY-MM-DD): the at-the-money straddle
+    (call + put, at the bid/ask midpoint) as a share of the price, i.e. the typical size of the move by expiry.
+    {} when Yahoo has no usable chain."""
+    try:
+        t = _yf().Ticker(symbol)
+        exps = [e for e in (t.options or ()) if e >= after]
+        if not exps:
+            return {}
+        exp = exps[0]
+        ch = t.option_chain(exp)
+        last = history(symbol, "5d")
+        px = float(last["Close"].iloc[-1]) if len(last) else np.nan
+        mid = lambda df: ((df["bid"] + df["ask"]) / 2).where((df["bid"] > 0) & (df["ask"] > 0), df["lastPrice"])
+        calls = ch.calls.assign(m=mid(ch.calls)).set_index("strike")["m"]
+        puts = ch.puts.assign(m=mid(ch.puts)).set_index("strike")["m"]
+        both = pd.concat([calls, puts], axis=1, keys=["c", "p"]).dropna()
+        both = both[(both > 0).all(axis=1)]
+        if both.empty or not px > 0:
+            return {}
+        k = both.index[np.argmin(np.abs(both.index.values - px))]
+        if abs(k / px - 1) > 0.05:
+            return {}
+        return {"expiry": exp, "strike": float(k), "price": px, "move": float((both.at[k, "c"] + both.at[k, "p"]) / px)}
+    except Exception as e:  # pragma: no cover - network
+        log.warning("straddle_move(%s) failed: %s", symbol, e)
+        return {}
+
+
 @ttl_cache(12 * 3600)
 def earnings_histories(symbols: tuple, workers: int = 6) -> dict:
     """Earnings dates for many symbols in parallel: {symbol: DataFrame}."""

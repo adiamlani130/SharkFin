@@ -50,3 +50,26 @@ def test_dcf_scenarios_and_exit_multiple():
     assert sc["Weighted"] == pytest.approx(0.25 * sc["Bear"].value_per_share + 0.5 * sc["Base"].value_per_share
                                            + 0.25 * sc["Bull"].value_per_share)
     assert 8 <= valuation.exit_multiple("Technology") <= 30
+
+
+def test_implied_jump_sd():
+    from sharkfin import forecasting
+    sd = forecasting.implied_jump_sd(0.06, 3, 0.0001)
+    assert 0.06 < sd < 0.08  # a 6% straddle is about a 7.5% standard deviation, minus two ordinary days
+    assert np.isnan(forecasting.implied_jump_sd(0.01, 20, 0.0004))  # options price no more than ordinary days
+
+
+def test_forecast_log_grades(monkeypatch, tmp_path):
+    from sharkfin import forecast_log
+    from tests import fakes
+    fakes.install(monkeypatch)
+    monkeypatch.setattr(store, "supabase_config", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    h = fakes.history("AAPL")
+    d0 = h.index[-30]
+    rows = [{"symbol": "AAPL", "horizon": 5, "made": str(d0.date()), "due": str(h.index[-25].date()),
+             "price": float(h["Close"].iloc[-30]), "low80": 0.0, "high80": 1e9, "middle": 1.0, "prob_up": 0.6,
+             "report_day": None, "drawn_sd": 0.05, "options_sd": None}]
+    g = forecast_log.graded(rows)
+    assert len(g) == 1 and bool(g["In 8-in-10 range"].iloc[0])
+    assert forecast_log.summary(g)["in_range"] == 1.0

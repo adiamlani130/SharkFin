@@ -332,6 +332,7 @@ class ForecastResult:
     sample_paths: np.ndarray = field(repr=False, default=None)
     report_steps: list = field(default_factory=list)  # trading days ahead of each report inside the horizon
     drift_note: str = ""
+    event_sizes: dict = field(default_factory=dict)  # report-day move size: from past reports and from options
 
     def at(self, h: int) -> dict:
         i = min(h, self.horizon) - 1
@@ -385,8 +386,19 @@ def event_jumps(log_ret: pd.Series, days: pd.DatetimeIndex, n: int = 12) -> np.n
     return (ev.values - ev.values.mean()) if len(ev) >= 4 else None
 
 
+def implied_jump_sd(straddle: float, sessions_to_expiry: int, daily_var: float) -> float:
+    """The report-day move size (standard deviation of the log move) that an at-the-money straddle implies: the
+    straddle is about 0.8 standard deviations of the move to expiry (sqrt(2/pi)), and the ordinary days before expiry
+    are taken out. NaN when the options imply no extra move."""
+    if not (np.isfinite(straddle) and straddle > 0 and sessions_to_expiry >= 1):
+        return np.nan
+    total = (straddle * np.sqrt(np.pi / 2)) ** 2
+    extra = total - max(sessions_to_expiry - 1, 0) * daily_var
+    return float(np.sqrt(extra)) if extra > daily_var else np.nan
+
+
 def garch_with_events(log_ret: pd.Series, days: pd.DatetimeIndex, steps: list, horizon: int, n_paths: int,
-                      seed: int = 7) -> tuple[GarchFit, np.ndarray]:
+                      seed: int = 7, implied: dict | None = None) -> tuple[GarchFit, np.ndarray]:
     """GARCH(1,1) paths fitted on ordinary days, plus one draw of the stock's own past report-day moves at each
     scheduled report inside the horizon. Tested on 150 S&P 500 stocks, 2021-26: with a report inside a week the
     plain GARCH 80% band held the price 58% of the time; with this, 78%."""
@@ -394,6 +406,8 @@ def garch_with_events(log_ret: pd.Series, days: pd.DatetimeIndex, steps: list, h
     g = fit_garch(ordinary.values)
     sims = simulate_garch_paths(g, horizon, n_paths=n_paths, seed=seed)
     jumps = event_jumps(log_ret, days) if steps else None
+    if jumps is not None and implied and np.isfinite(implied.get("sd", np.nan)) and jumps.std() > 0:
+        jumps = jumps * implied["sd"] / jumps.std()  # the stock's own shape of moves, at the size options price in
     if jumps is not None:
         rng = np.random.default_rng(seed + 1)
         for k in steps:
@@ -486,8 +500,9 @@ def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10,
 
 def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
                       n_origins: int = 10, models=None, n_paths: int = 4000,
-                      earnings: pd.DataFrame | None = None) -> ForecastResult:
-    """``earnings`` (``data.earnings_history``) widens the bands for reports inside the horizon."""
+                      earnings: pd.DataFrame | None = None, straddle: dict | None = None) -> ForecastResult:
+    """``earnings`` (``data.earnings_history``) widens the bands for reports inside the horizon. ``straddle``
+    (``data.straddle_move`` for the first expiry after the next report) sizes that report's move from options."""
     if len(ohlcv) < 320:
         raise ValueError("Need at least ~15 months of daily history for a validated forecast.")
     models = [m() for m in (models or DEFAULT_MODELS)]
@@ -542,7 +557,16 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
     drift, drift_note = earnings_drift(earnings, ohlcv.index, horizon)
     mu = mu + drift
     steps = event_steps(ohlcv.index[-1], upcoming, horizon)
-    g, sims = garch_with_events(lp.diff().dropna().iloc[-1500:], days, steps, horizon, n_paths)
+    lr = lp.diff().dropna().iloc[-1500:]
+    implied = {}
+    past = event_jumps(lr, days)
+    drawn_sd = float(past.std()) if past is not None else np.nan
+    if steps and straddle and straddle.get("move"):
+        n_exp = len(pd.bdate_range(ohlcv.index[-1] + pd.Timedelta(days=1), straddle["expiry"]))
+        ordinary = lr[~lr.index.isin(days)] if len(days) else lr
+        implied = {"sd": implied_jump_sd(straddle["move"], n_exp, float(ordinary.iloc[-63:].var())),
+                   "straddle": straddle["move"], "expiry": straddle["expiry"]}
+    g, sims = garch_with_events(lr, days, steps, horizon, n_paths, implied=implied)
     # Model disagreement adds epistemic uncertainty on top of GARCH risk.
     disagreement = np.sqrt(sum(s.weight * (np.log(paths[s.name] / last) - (mu - drift)) ** 2 for s in scores))
     rng = np.random.default_rng(11)
@@ -561,5 +585,6 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
         expected_price=price_paths.mean(axis=0), prob_up=(price_paths > last).mean(axis=0),
         model_paths=paths, scores=scores, garch=g, coverage_80=coverage,
         n_backtest=len(realized), sample_paths=price_paths[:60], report_steps=steps,
-        drift_note=drift_note,
+        drift_note=drift_note, event_sizes={"drawn": drawn_sd, "options": implied.get("sd", np.nan),
+                                            "straddle": implied.get("straddle", np.nan)},
     )
