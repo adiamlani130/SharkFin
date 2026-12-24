@@ -98,3 +98,18 @@ def test_important_filings_picks_big_8ks(monkeypatch):
     monkeypatch.setattr(data, "sec_filings", lambda s, forms=("8-K",), limit=20: f)
     out = data.important_filings("ACME", 14)
     assert [o["link"] for o in out] == ["b"]
+
+
+def test_stress_test_and_warnings():
+    from sharkfin import portfolio
+    idx = pd.bdate_range("2007-01-01", "2023-01-01")
+    spy = pd.Series(np.linspace(100, 300, len(idx)), index=idx)
+    spy.loc["2020-02-19":"2020-03-23"] = np.linspace(200, 140, len(spy.loc["2020-02-19":"2020-03-23"]))
+    old = spy * 2
+    st_ = portfolio.stress_test(pd.Series({"OLD": 0.5, "NEW": 0.5}), {"OLD": old, "NEW": spy.loc["2021":]}, spy,
+                                pd.Series({"NEW": 2.0}))
+    covid = st_.set_index("Crisis").loc["2020 Covid crash"]
+    assert covid["S&P 500"] == pytest.approx(-0.3, abs=0.01)
+    assert covid["Your mix"] == pytest.approx(0.5 * -0.3 + 0.5 * -0.6, abs=0.02) and covid["Estimated from beta"] == "NEW"
+    w = portfolio.exposure_warnings(pd.Series({"A": 0.6, "B": 0.4}), pd.Series({"A": "Tech", "B": "Tech"}), beta=1.5)
+    assert len(w) == 3

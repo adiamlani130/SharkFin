@@ -164,3 +164,54 @@ def compare_allocations(returns: pd.DataFrame, current: pd.Series | None = None,
         stats[name] = {"Exp. return": ret, "Volatility": vol, "Sharpe": sh,
                        "Effective N": float(1 / (col**2).sum())}
     return w, pd.DataFrame(stats), mu, cov
+
+
+# The three big falls of the last 20 years, peak to trough of the S&P 500.
+CRISES = {"2008 financial crisis": ("2007-10-09", "2009-03-09"), "2020 Covid crash": ("2020-02-19", "2020-03-23"),
+          "2022 rate shock": ("2022-01-03", "2022-10-12")}
+
+
+def stress_test(weights: pd.Series, closes: dict, spy: pd.Series, betas: pd.Series | None = None) -> pd.DataFrame:
+    """What the current mix would have done in each crisis: each holding's own return over the window when it
+    traded then, otherwise its beta times SPY's fall (marked as estimated)."""
+    rows = []
+    for name, (a, b) in CRISES.items():
+        s = spy.loc[a:b].dropna()
+        if len(s) < 2:
+            continue
+        spy_r = float(s.iloc[-1] / s.iloc[0] - 1)
+        tot, est = 0.0, []
+        for sym, w in weights.items():
+            c = closes.get(sym)
+            c = c.loc[a:b].dropna() if c is not None else pd.Series(dtype=float)
+            if len(c) >= 2 and c.index[0] <= pd.Timestamp(a) + pd.Timedelta(days=7):
+                r = float(c.iloc[-1] / c.iloc[0] - 1)
+            else:
+                beta = float(betas.get(sym, 1.0)) if betas is not None and np.isfinite(betas.get(sym, np.nan)) else 1.0
+                r = max(beta * spy_r, -0.95)
+                est.append(sym)
+            tot += w * r
+        rows.append({"Crisis": name, "Your mix": tot, "S&P 500": spy_r,
+                     "Estimated from beta": ", ".join(est) if est else ""})
+    return pd.DataFrame(rows)
+
+
+def exposure_warnings(weights: pd.Series, sectors: pd.Series, corr: pd.DataFrame | None = None,
+                      beta: float = np.nan) -> list[str]:
+    """Plain warnings for concentration the mix may not intend."""
+    out = []
+    w = weights / weights.sum()
+    if len(w) and w.max() > 0.25:
+        out.append(f"{w.idxmax()} is {w.max():.0%} of the portfolio: one bad report could cost you a lot.")
+    by_sec = w.groupby(sectors.reindex(w.index).fillna("Other / ETF")).sum()
+    big = by_sec[(by_sec > 0.40) & (by_sec.index != "Other / ETF")]
+    for s, v in big.items():
+        out.append(f"{v:.0%} is in {s}: a bad year for that sector hits most of your money at once.")
+    if corr is not None and len(corr) >= 3:
+        off = corr.where(~np.eye(len(corr), dtype=bool)).stack()
+        if off.mean() > 0.6:
+            out.append(f"Your holdings move together a lot (average correlation {off.mean():.2f}), so they diversify "
+                       "less than their number suggests.")
+    if np.isfinite(beta) and beta > 1.3:
+        out.append(f"The mix has a beta of {beta:.2f}: a 10% market drop has meant about {beta * 10:.0f}% for you.")
+    return out
