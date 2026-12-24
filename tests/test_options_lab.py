@@ -2,8 +2,8 @@
 import numpy as np
 import pandas as pd
 
-from sharkfin.bs import Surface, bs_price, fit_smile, implied_vol, smile_iv
-from sharkfin import sharpe_lab
+from research.bs import Surface, bs_price, fit_smile, implied_vol, smile_iv
+from research import sharpe_lab
 
 
 def test_put_call_parity_and_iv_round_trip():

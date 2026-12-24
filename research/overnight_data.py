@@ -167,7 +167,7 @@ def bars_cached(symbols: list[str], start: str, end: str, feed: str, cache: Path
 def sp500_job() -> dict:
     """Daily OHLCV since 2007 for every stock in the S&P 500 since 2008 (Yahoo has no prices for many delisted ones)."""
     import yfinance as yf
-    t = pd.read_csv(Path(__file__).with_name("research_data") / "sp500_ticker_start_end.csv")
+    t = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "sp500_ticker_start_end.csv")
     t = t[t.end_date.isna() | (t.end_date >= "2008-01-01")]
     raw = yf.download(sorted(set(t.ticker.str.replace(".", "-"))), start="2007-01-01", auto_adjust=True,
                       progress=False, threads=True)

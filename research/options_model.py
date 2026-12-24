@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sharkfin.bs import bs_delta, bs_price, fit_smile, implied_vol
+from research.bs import bs_delta, bs_price, fit_smile, implied_vol
 
 PICK = (pd.Timestamp("2006-01-01"), pd.Timestamp("2021-10-12"))
 GRADE = (pd.Timestamp("2021-10-13"), pd.Timestamp("2026-12-31"))
@@ -196,7 +196,7 @@ def main(folder: str, out: str) -> None:
                         "gex": dix}).reindex(spx.index).ffill(limit=3)
     ctx["vix3m"] = ctx["vix3m"].fillna(ctx["vix"] * 1.05)
     ctx["above200"] = spx > spx.rolling(200).mean()
-    gr = pd.read_csv(Path(__file__).parent / "research_data" / "growth_returns.csv", parse_dates=["Date"])
+    gr = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_returns.csv", parse_dates=["Date"])
     rf_d = gr.set_index("Date")["tbill"].reindex(spx.index).ffill().fillna(0.0)
     cum = (1 + rf_d).cumprod()
     rows, series = [], {}

@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from sharkfin import allhours_lab as L
+from research import allhours_lab as L
 
 NY = "America/New_York"
 

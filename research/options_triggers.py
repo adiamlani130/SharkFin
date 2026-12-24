@@ -20,7 +20,7 @@ SPREAD, COMM = 0.015, 0.0065
 
 
 def replay(folder: Path) -> pd.DataFrame:
-    trades = {k: pd.read_csv(Path(__file__).parent / "research_data" / "growth_lab" / f"{f}.csv",
+    trades = {k: pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_lab" / f"{f}.csv",
                              parse_dates=["Bought", "Sold"])
               for k, f in (("dz", "dive_zone_trades"), ("br", "breakout_trades"))}
     rows = []

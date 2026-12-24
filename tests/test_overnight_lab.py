@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from sharkfin import overnight_lab as ol
+from research import overnight_lab as ol
 
 
 def _daily(n=600, seed=0):

@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from sharkfin.overnight_data import DATA, NY, _get, _session, alpaca_bars, quote_samples
+from research.overnight_data import DATA, NY, _get, _session, alpaca_bars, quote_samples
 
 CACHE = Path(os.environ.get("ALLHOURS_CACHE", Path(__file__).resolve().parents[1] / ".lab6"))
 OLD_EARN = Path("/mnt/project-files/sharpe-hunt/results/earnings_events.csv")
@@ -62,7 +62,7 @@ def _per_symbol(symbols, start, end, feed, timeframe="1Hour"):
 
 
 def sp500_now() -> list[str]:
-    t = pd.read_csv(Path(__file__).with_name("research_data") / "sp500_ticker_start_end.csv")
+    t = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "sp500_ticker_start_end.csv")
     return sorted(set(t[t.end_date.isna()].ticker.str.replace(".", "-")))
 
 

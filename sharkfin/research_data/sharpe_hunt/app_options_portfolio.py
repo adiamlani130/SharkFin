@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,'/home/user/SharkFin')
 from pathlib import Path
 import pandas as pd, numpy as np, math
-from sharkfin import swing_options_lab as S
+from research import swing_options_lab as S
 F=Path('/home/user/SharkFin/.lab3')
 gr=pd.read_csv('/home/user/SharkFin/sharkfin/research_data/growth_returns.csv',parse_dates=['Date']).set_index('Date')
 spy=(1+gr.spy).cumprod(); tb=gr.tbill.fillna(0)
@@ -30,8 +30,8 @@ def overlay(base, trades, col, slots, frac, idle):
         adj[r.sold]+= (new - r.shares)/slots
     return base+adj
 def hedge_series(beta):
-    from sharkfin import options_model as M
-    from sharkfin.bs import bs_price
+    from research import options_model as M
+    from research.bs import bs_price
     cal=M.calibrate(M.fit_real_smiles(F)); idx=pd.read_pickle(F/'idx.pkl')['Close']
     days=gr.index; spx=idx['^SPX'].reindex(days).ffill(); vix=idx['^VIX'].reindex(days).ffill()
     flag=spx<spx.rolling(200).mean(); h=pd.Series(0.0,index=days)

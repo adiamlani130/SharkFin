@@ -120,13 +120,13 @@ def hedge_study(folder: Path) -> pd.DataFrame:
     """Dive Zone / QQQ / SPY held all the time, plus 1-month S&P puts (or collars) bought only in certain
     scenarios, priced on the surface calibrated to real 2024 SPY chains (options_model). Rolled every 21 sessions,
     settled at intrinsic on the real S&P close. Scenario flags use only the close the hedge is bought on."""
-    from sharkfin import options_model as M
-    from sharkfin.bs import bs_price
+    from research import options_model as M
+    from research.bs import bs_price
     sm = M.fit_real_smiles(folder)
     cal = M.calibrate(sm)
     idx = pd.read_pickle(folder / "idx.pkl")["Close"]
     etf = pd.read_pickle(folder / "etf.pkl")["Adj Close"]
-    gr = pd.read_csv(Path(__file__).parent / "research_data" / "growth_returns.csv", parse_dates=["Date"]).set_index("Date")
+    gr = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_returns.csv", parse_dates=["Date"]).set_index("Date")
     days = gr.index[gr.index >= "2006-01-03"]
     spx = idx["^SPX"].reindex(days).ffill()
     vix, vix3m = idx["^VIX"].reindex(days).ffill(), idx["^VIX3M"].reindex(days).ffill()
@@ -303,8 +303,8 @@ def breakout_calls(folder: Path) -> pd.DataFrame:
     """Every Breakout Rider trade since 2006, replayed with a call bought on the buy day and sold on the sell day.
     Priced with Black-Scholes at IV = 0.98 x the trailing 60-day realised volatility (the ratio real option prices
     showed at our 2024-26 entries), both at entry and exit, so no future volatility is used."""
-    from sharkfin.bs import bs_price
-    t = pd.read_csv(Path(__file__).parent / "research_data" / "growth_lab" / "breakout_trades.csv",
+    from research.bs import bs_price
+    t = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_lab" / "breakout_trades.csv",
                     parse_dates=["Bought", "Sold"])
     px = pd.read_pickle(folder / "breakout_px.pkl")
     rv = np.log(px).diff().rolling(60).std() * math.sqrt(252)
@@ -337,9 +337,9 @@ def breakout_calls(folder: Path) -> pd.DataFrame:
 def trade_options(folder: Path, kind: str) -> pd.DataFrame:
     """Every app trade (Dive Zone or Breakout Rider, 2006-2026) replayed with options, priced at IV = 0.98 x
     trailing 60-day realised vol at entry and at exit (only past data each time). Returns per-trade returns."""
-    from sharkfin.bs import bs_price
+    from research.bs import bs_price
     fn = "dive_zone_trades" if kind == "dz" else "breakout_trades"
-    t = pd.read_csv(Path(__file__).parent / "research_data" / "growth_lab" / f"{fn}.csv", parse_dates=["Bought", "Sold"])
+    t = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_lab" / f"{fn}.csv", parse_dates=["Bought", "Sold"])
     px = pd.read_pickle(folder / "trade_px.pkl")
     rv = np.log(px).diff().rolling(60).std() * math.sqrt(252)
     specs = ({"call 1m ATM": (30, 1.0, 1), "call 2m ATM": (60, 1.0, 1), "put 1m ATM sold": (30, 1.0, -1)} if kind == "dz"

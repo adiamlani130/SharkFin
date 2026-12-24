@@ -1,14 +1,14 @@
 """Overnight lab: what 23-hour US stock trading (Nasdaq / NYSE Arca night sessions from Dec 6 2026) changes, and
 which overnight edges survive costs. Research only; nothing here feeds the app.
 
-Data: sharkfin.overnight_data (cache .lab5/). Every rule here decides with what was known at the decision time and
+Data: research.overnight_data (cache .lab5/). Every rule here decides with what was known at the decision time and
 fills at a later price:
 - Daily rules decide on the close (or earlier) and fill at the next session price named in the rule.
 - Hourly rules decide on a bar's close and fill at the NEXT bar's open (or later), never inside the signal bar.
 - Picks (thresholds, which variant) are made on an early window and graded on a later one; both are reported.
 Costs are stated per rule; overnight spreads come from real Blue Ocean quotes (spreads()).
 
-Run: python -m sharkfin.overnight_lab  (writes CSVs to OUT and prints the tables used in the write-up).
+Run: python -m research.overnight_lab  (writes CSVs to OUT and prints the tables used in the write-up).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .overnight_data import CACHE, EARN_PATH, ETFS, MEGA, NY
+from research.overnight_data import CACHE, EARN_PATH, ETFS, MEGA, NY
 
 OUT = Path(os.environ.get("OVERNIGHT_OUT", CACHE / "results"))
 YEAR = 252
@@ -518,7 +518,7 @@ def overnight_persistence(px: dict, look: int = 21) -> pd.DataFrame:
     """S&P 500 members of the day (Yahoo prices; delisted names are mostly missing, so this is survivor-tilted).
     At each month end rank members by their average overnight return over the last `look` sessions; report the next
     month's night and day returns of the top and bottom tenth and of all members (equal weight, gross)."""
-    from . import data
+    from sharkfin import data
     O, C = px["Open"], px["Close"]
     C = C.loc["2007-06":]
     O = O.reindex_like(C)

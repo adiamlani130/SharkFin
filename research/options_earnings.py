@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sharkfin.bs import bs_price, implied_vol
+from research.bs import bs_price, implied_vol
 
 SPREAD, COMM = 0.015, 0.0065
 PICK_END = pd.Timestamp("2024-12-31")

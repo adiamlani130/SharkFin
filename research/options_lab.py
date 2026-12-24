@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sharkfin.bs import YEAR_MIN, Surface, bs_price, fit_smile, implied_vol, smile_iv
+from research.bs import YEAR_MIN, Surface, bs_price, fit_smile, implied_vol, smile_iv
 
 NY = "America/New_York"
 ENTRY = "09:45"
@@ -160,7 +160,7 @@ def realised_history(stock: pd.DataFrame) -> pd.Series:
 
 
 def build_days(folder: Path, root: str) -> pd.DataFrame:
-    from sharkfin.options_data import stock_bars
+    from research.options_data import stock_bars
     stock = stock_bars(root, "5Min", "2024-01-25", "2026-11-14", folder)
     days = sorted({f.stem.split("_")[1] for f in (folder / "0dte").glob(f"{root}_*.pkl")})
     ctx = context(folder)

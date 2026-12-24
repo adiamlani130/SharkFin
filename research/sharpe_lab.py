@@ -9,7 +9,7 @@ Research only; the app does not import this. Same rules as the earlier labs:
 * Costs: 3 bp a side on ETFs (5 bp on single-country, commodity and volatility ETFs, 10 bp on crypto).
 * Every variant tried is counted (``TRIED``) and the write-up reports how many there were.
 
-Run: ``python -m sharkfin.sharpe_lab .lab3 OUT_DIR`` after ``options_lab`` style downloads into ``.lab3`` (see
+Run: ``python -m research.sharpe_lab .lab3 OUT_DIR`` after ``options_lab`` style downloads into ``.lab3`` (see
 ``load``)."""
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def load(folder: str | Path) -> dict:
     vix = idx["Close"].reindex(days).ffill(limit=3)
     dix = pd.read_csv(folder / "DIX.csv", parse_dates=["date"]).set_index("date")
     gex = dix["gex"].reindex(days)
-    gr = pd.read_csv(Path(__file__).parent / "research_data" / "growth_returns.csv", parse_dates=["Date"])
+    gr = pd.read_csv((Path(__file__).resolve().parents[1] / "sharkfin" / "research_data") / "growth_returns.csv", parse_dates=["Date"])
     gr = gr.set_index("Date").reindex(days)
     rf = gr["tbill"].ffill().fillna(0.0)
     return {"O": px["Open"], "H": px["High"], "L": px["Low"], "C": px["Close"], "vix": vix, "gex": gex,

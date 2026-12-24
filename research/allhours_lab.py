@@ -3,13 +3,13 @@ a fresh out-of-sample check of the after-hours earnings rule, overseas chip resu
 overnight trading, and whether early sources (Truth Social posts, SEC filings, X) lead prices.
 Research only; nothing here feeds the app.
 
-Rules, as in sharkfin.overnight_lab:
+Rules, as in research.overnight_lab:
 - A rule decides with what was known at the decision time and fills at a later price (the next bar's open, or a
   named later session price). Never inside the signal bar.
 - Picks are made on an early window and graded on a later one. Both windows are reported.
 - Every number is after the stated cost.
 
-Run: python -m sharkfin.allhours_data (once), then python -m sharkfin.allhours_lab.
+Run: python -m research.allhours_data (once), then python -m research.allhours_lab.
 """
 
 from __future__ import annotations
@@ -21,13 +21,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .allhours_data import CACHE, NY
+from research.allhours_data import CACHE, NY
 
 OUT = Path(os.environ.get("ALLHOURS_OUT", CACHE / "results"))
 
 
 def _load(name):
-    # Our own cache, written by sharkfin.allhours_data; never loaded from anywhere else.
+    # Our own cache, written by research.allhours_data; never loaded from anywhere else.
     return pd.read_pickle(CACHE / name)
 
 
@@ -542,7 +542,7 @@ def edgar_vs_price(tr_bars: dict | None = None) -> pd.DataFrame:
 def news_feed_latency(tr: pd.DataFrame, edgar: pd.DataFrame) -> pd.DataFrame:
     """For after-close reports since Apr 29 2026 (all the news history this Alpaca account has), when did the first
     headline about the stock land in the feed, compared with the EDGAR filing and the price move?"""
-    from .overnight_data import news
+    from research.overnight_data import news
     x = tr[(tr.kind == "after close") & (tr.ts >= "2026-04-29") & (tr["move_17:00"].abs() >= 0.03)]
     rows = []
     for _, r in x.iterrows():
@@ -624,7 +624,7 @@ if __name__ == "__main__":
 def entry_spreads(tr: pd.DataFrame, thr: float = 0.04) -> pd.DataFrame:
     """Real quoted spread (median over 3 minutes of SIP quotes) at each before-open trade's entry time, so the
     before-open rule can be charged half its own spread to get in, plus 5 bps to get out in the opening auction."""
-    from .overnight_data import DATA, _get, _session
+    from research.overnight_data import DATA, _get, _session
     s = _session()
     b = tr[(tr.kind == "before open") & (tr["move_+60m"].abs() >= thr)]
     out = []
