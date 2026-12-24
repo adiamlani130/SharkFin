@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from sharkfin import data, ui
+from sharkfin import data, store, ui
 
 LOGO = Path(__file__).resolve().parents[1] / "sharkfin_logo.svg"
 
@@ -48,7 +48,7 @@ html, body {background: #040b13;}
 .st-key-sf-cta [data-testid="stPageLink"] a:hover {border-color: rgba(214,236,246,.5); background: rgba(10,30,48,.7);}
 .st-key-sf-cta [data-testid="stPageLink"] a:active {transform: translateY(1px);}
 .st-key-sf-cta [data-testid="stPageLink"] p {color: #e6eef2 !important; font-weight: 500; font-size: .96rem;}
-.st-key-sf-go [data-testid="stPageLink"] a {background: #3fa9e0; border-color: #3fa9e0;}
+.st-key-sf-go [data-testid="stPageLink"] a, .st-key-sf-go button {background: #3fa9e0 !important; border-color: #3fa9e0 !important; color: #03121d !important; font-weight: 600; padding: .7rem 1.15rem; border-radius: 10px;}
 .st-key-sf-go [data-testid="stPageLink"] a:hover {background: #62bbea; border-color: #62bbea;}
 .st-key-sf-go [data-testid="stPageLink"] p {color: #03121d !important; font-weight: 600;}
 .st-key-sf-cta a:focus-visible {outline: 2px solid #9ad3f2; outline-offset: 3px;}
@@ -85,6 +85,25 @@ st.markdown(
     "<p>SharkFin checks the S&amp;P 500 every trading day: how the market is trending, which stocks are leading, "
     "and when its two tested swing strategies say buy or sell.</p></div>",
     unsafe_allow_html=True)
+
+who = store.identity()
+if who.mode != "local" and not who.signed_in:
+    # The sign-in page: Google (a passkey works there too), or look around as a guest.
+    with st.container(key="sf-cta", horizontal=True):
+        with st.container(key="sf-go", width="content"):
+            if st.button("Sign in with Google", key="sf_welcome_login", type="primary"):
+                st.login()
+        with st.container(key="sf-pb", width="content"):
+            st.page_link("app_pages/home.py", label="Continue as a guest")
+    st.markdown("<div class='sf-land'><p style='font-size:.92rem;margin-top:1rem'>Signing in keeps your portfolio, "
+                "watchlist, saved strategy and phone alerts. As a guest nothing is saved after you leave.</p></div>",
+                unsafe_allow_html=True)
+    st.stop()
+
+if who.signed_in:
+    first = (who.name or who.email.split("@")[0]).split(" ")[0]
+    st.markdown(f"<div class='sf-land'><p style='margin-top:.6rem'>Welcome back, {ui.h(first)}"
+                + (" · <b>creator</b>" if store.is_creator(who) else "") + ".</p></div>", unsafe_allow_html=True)
 
 with st.container(key="sf-cta", horizontal=True):
     with st.container(key="sf-go", width="content"):

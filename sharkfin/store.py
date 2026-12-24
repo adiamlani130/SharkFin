@@ -77,6 +77,25 @@ def auth_configured() -> bool:
     return bool(a.get("client_id") or any(isinstance(v, dict) and v.get("client_id") for v in a.values()))
 
 
+def creator_emails() -> set[str]:
+    """The owner's sign-in emails, from ``creators`` under [auth] in Streamlit secrets (a list) or SHARKFIN_CREATORS
+    (comma separated). Never stored in the code."""
+    import os
+
+    raw = _section("auth").get("creators") or os.environ.get("SHARKFIN_CREATORS", "")
+    items = raw.split(",") if isinstance(raw, str) else list(raw)
+    return {str(x).strip().lower() for x in items if str(x).strip()}
+
+
+def is_creator(who: Identity | None = None) -> bool:
+    """Whether the signed-in visitor is SharkFin's creator (unlocks the creator tools). Locally, with sign-in not set
+    up, the person running the app is the creator."""
+    who = who or identity()
+    if who.mode == "local":
+        return True
+    return who.signed_in and bool(who.email) and who.email.lower() in creator_emails()
+
+
 def supabase_config() -> tuple[str, str] | None:
     """[supabase] url/key from Streamlit secrets, else SUPABASE_URL / SUPABASE_KEY from the environment
     (the daily alerts job runs outside Streamlit)."""

@@ -78,6 +78,7 @@ cookie_secret = "PASTE-A-LONG-RANDOM-STRING"   # e.g. run: python -c "import sec
 client_id = "PASTE.apps.googleusercontent.com"
 client_secret = "PASTE"
 server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+creators = ["PASTE-YOUR-GOOGLE-EMAIL"]   # your own sign-in: shows you as the creator
 
 [supabase]
 url = "https://PASTE.supabase.co"
@@ -85,6 +86,12 @@ key = "sb_secret_PASTE"
 ```
 
 Save. The app restarts, and a **Sign in with Google** button appears in the sidebar.
+
+## The creator login
+
+`creators` under `[auth]` lists the Google emails that count as SharkFin's creator. Keep it in the secrets, never in the
+code. When you sign in with one of them, the Welcome page and the sidebar show you as the creator. Run locally without
+sign-in, the person running the app counts as the creator.
 
 ## Moving to your own domain later
 

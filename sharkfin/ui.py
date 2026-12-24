@@ -745,7 +745,7 @@ def account_box():
     if who.mode == "local":
         return
     if who.signed_in:
-        st.caption(f"Signed in as {who.email or who.name or 'you'}"
+        st.caption(f"Signed in as {who.email or who.name or 'you'}" + (" · creator" if store.is_creator(who) else "")
                    + ("" if who.mode == "cloud" else " · saved on this server only"))
         if st.button("Sign out", key="sf_logout", width="stretch"):
             st.logout()

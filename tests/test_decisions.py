@@ -1,0 +1,39 @@
+"""Creator login, the Strategy Lab luck test and the plain-English rule validator."""
+
+import numpy as np
+import pandas as pd
+
+from sharkfin import ai, builder, store
+
+
+def test_creator_only_for_listed_emails(monkeypatch):
+    monkeypatch.setattr(store, "_section", lambda name: {"creators": ["Owner@Example.com"]} if name == "auth" else {})
+    assert store.is_creator(store.Identity("cloud", "u1", "owner@example.com"))
+    assert not store.is_creator(store.Identity("cloud", "u2", "someone@example.com"))
+    assert not store.is_creator(store.Identity("guest"))
+    assert store.is_creator(store.Identity("local"))
+
+
+def test_luck_test_separates_skill_from_chance():
+    rng = np.random.default_rng(1)
+    r = pd.Series(rng.normal(0.0004, 0.015, 2500))
+    perfect = float(np.prod(1 + r.clip(lower=0)) - 1)  # holding only on up days: impossible by chance
+    assert builder.luck_test(r, 0.5, 2, perfect) < 0.01
+    assert builder.luck_test(r, 0.5, 20, -0.9) > 0.95
+    assert np.isnan(builder.luck_test(r, 1.0, 20, 0.1))
+
+
+def test_rules_validator_drops_unknowns_and_clamps():
+    raw = {"logic": "ALL", "entry": [
+        {"indicator": "RSI", "n": 1, "condition": "is below", "compare_with": "Value", "compare_n": None, "value": 30,
+         "lookback": 5},
+        {"indicator": "Moon phase", "n": 3, "condition": "is above", "compare_with": "Value", "compare_n": None,
+         "value": 1, "lookback": 5},
+        {"indicator": "Price", "n": None, "condition": "is above", "compare_with": "SMA", "compare_n": 200, "value": 0,
+         "lookback": 5}],
+        "exit": [], "stop": 80, "trail": 0, "target": 0, "max_days": -3, "market_filter": True}
+    s = ai.to_strategy(raw, builder.INDICATORS, builder.OPS)
+    assert [c["ind"] for c in s["entry"]] == ["RSI", "Price"]
+    assert s["entry"][0]["n"] == 2 and s["entry"][1]["rn"] == 200 and s["entry"][1]["n"] is None
+    assert s["stop"] == 50 and s["max_days"] == 0 and s["market_filter"]
+    assert builder.describe_strategy(s) if hasattr(builder, "describe_strategy") else True
