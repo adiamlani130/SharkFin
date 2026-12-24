@@ -1193,27 +1193,6 @@ def important_filings(symbol: str, days: int = 14) -> list[dict]:
     return out
 
 
-@ttl_cache(12 * 3600)
-def congress_trades(symbol: str) -> pd.DataFrame:
-    """Disclosed trades by members of Congress in this stock, from Alpha Vantage (needs ALPHAVANTAGE_API_KEY on a plan
-    that includes them). Empty without a key or data."""
-    import os
-
-    import requests
-
-    key = os.environ.get("ALPHAVANTAGE_API_KEY") or _secret("ALPHAVANTAGE_API_KEY")
-    if not key:
-        return pd.DataFrame()
-    try:
-        r = requests.get("https://www.alphavantage.co/query", params={"function": "CONGRESS_TRADES", "symbol": symbol,
-                                                                     "apikey": key}, timeout=15)
-        rows = r.json().get("data") or []
-    except Exception as e:  # pragma: no cover - network
-        log.warning("congress_trades(%s) failed: %s", symbol, e)
-        return pd.DataFrame()
-    return pd.DataFrame(rows)
-
-
 def _sec_get(url: str, timeout: int = 20):
     import os
 

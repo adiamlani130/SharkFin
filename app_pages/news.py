@@ -123,12 +123,6 @@ def catalysts_view():
         st.markdown("**Important filings (last 30 days)**")
         for a in big:
             ui.news_item(a)
-    ct = data.congress_trades(sym)
-    if not ct.empty:
-        with st.expander(f"Trades by members of Congress ({len(ct)})"):
-            st.dataframe(ct.head(50), hide_index=True, width="stretch")
-            st.caption("Disclosed up to 45 days after the trade. Studies of these disclosures find no reliable edge "
-                       "for copying them, so treat them as context.")
     if beat["active"]:
         st.markdown(f"<div class='sf-card buy'>{ui.pill('Big earnings beat', 'pos')}<span class='sf-note'>"
                     f"{ui.h(beat['note'])}</span></div>", unsafe_allow_html=True)

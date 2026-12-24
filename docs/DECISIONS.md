@@ -46,7 +46,7 @@ Notes in quotes are the owner's own words, condensed.
 
 ## Strategy Lab, News, Radar, Portfolio, Alerts
 - Lab: plain English to rules with AI; basket first, then single stock; luck test; own signals in alerts and on the Dashboard.
-- News: add SEC 8-K filings and other big news; keep ranking; catalysts tab adds congressional trades and drops what doesn't matter.
+- News: add SEC 8-K filings and other big news; keep ranking; catalysts tab drops what doesn't matter (congressional trades dropped, Dec 24).
 - Radar: let the owner add themes; keep stages and page.
 - Portfolio: keep HRP and manual/CSV; add stress tests and exposure warnings, remove metrics that add little.
 - Alerts: ntfy, once a day (one time slot, not two); cover signals, exits, threat level, earnings reminders, Shark list changes.
