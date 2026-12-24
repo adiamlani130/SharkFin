@@ -486,7 +486,7 @@ def backtest(ohlcv: dict, market_close: pd.Series, cash: str = "spy_trend", tbil
              slots: int = SLOTS, cost_bps: float = COST_BPS, start=None, rules: str = "plus",
              vix: pd.Series | None = None, sector_ret3: pd.DataFrame | None = None, buy_below: float = BUY_BELOW,
              target_atr: float = TARGET_ATR, members: pd.DataFrame | None = None, liquidate: bool = False,
-             entry_ok: pd.Series | None = None, buy_ok: pd.DataFrame | None = None,
+             entry_ok: pd.Series | None = None, buy_ok: pd.DataFrame | None = None, review: pd.Series | None = None,
              misses: pd.DataFrame | None = None, market_open: pd.Series | None = None) -> dict:
     """Run Dive Zone on a panel {"Open"|"High"|"Low"|"Close": dates x tickers}.
 
@@ -533,6 +533,9 @@ collect SPY's move for the rest of that day (without it, cash earns SPY's close-
             sig["buy"] = sig["buy"] & ~recent_miss(dates, C.columns, misses)
         if buy_ok is not None:
             sig["buy"] = sig["buy"] & buy_ok.reindex(index=dates, columns=C.columns).fillna(False).astype(bool)
+        if review is not None:  # a less active version: signals only count on review days (e.g. Fridays)
+            rv = review.reindex(dates).fillna(False).to_numpy(bool)[:, None]
+            sig["buy"], sig["exit"] = sig["buy"] & rv, sig["exit"] & rv
         labels = pd.DataFrame(np.where(sig["sell"].to_numpy(), "RSI(2) above 70",
                                        np.where(sig["below200"].to_numpy(), "Closed under 200-day", "")),
                               index=dates, columns=C.columns)

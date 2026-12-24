@@ -22,10 +22,11 @@ PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-12-18")
 
 LD, BR = "Dive Zone", "Tech Breakout Rider"
-COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq"}
+EW = "Equal-weight S&P 500 (RSP)"
+COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq", EW: "rsp"}
 WEIGHTS = {LD: 0.7, BR: 0.3}
 COLORS = {LD: "#2dd4a3", BR: "#4ea8ff", "Both (70 / 30)": "#f5a524", "S&P 500 (SPY)": "#8b95a7",
-          "Nasdaq-100 (QQQ)": "#5f6b7d"}
+          "Nasdaq-100 (QQQ)": "#5f6b7d", "Equal-weight S&P 500 (RSP)": "#a58bd6"}
 
 # Graded on Oct 13 2021 - Dec 18 2026 (out of sample; trade stats from the backtests' own trade lists). Re-run
 # Dec 22 2026 with earnings misses to Dec 18 and Breakout Rider on the tech stocks that were members at the time.
