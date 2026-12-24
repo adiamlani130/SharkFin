@@ -73,3 +73,17 @@ def test_forecast_log_grades(monkeypatch, tmp_path):
     g = forecast_log.graded(rows)
     assert len(g) == 1 and bool(g["In 8-in-10 range"].iloc[0])
     assert forecast_log.summary(g)["in_range"] == 1.0
+
+
+def test_events_tagging_and_fda():
+    from sharkfin import events
+    arts = [{"title": "Acme sets PDUFA target action date of March 3, 2027 for its lead drug", "summary": "",
+             "link": "x", "published": pd.Timestamp.now(tz="UTC")},
+            {"title": "Rocket maker wins $500M launch contract", "summary": "", "link": "y",
+             "published": pd.Timestamp.now(tz="UTC")}]
+    assert events.pdufa_dates(arts, pd.Timestamp("2026-12-01")) == [pd.Timestamp("2027-03-03")]
+    assert [a["kind"] for a in events.recent(arts)] == ["FDA decision", "Launch or product"]
+    m = events.fda_move(5e10)
+    assert 0.5 < m["p_approve"] < 1 and m["reject"] < 0
+    j = events.fda_jumps(5e10, 2000)
+    assert len(j) == 2000 and (j < 0).any() and (j > 0).any()

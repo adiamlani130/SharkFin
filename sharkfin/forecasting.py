@@ -500,9 +500,11 @@ def walk_forward(ohlcv: pd.DataFrame, horizon: int, models, n_origins: int = 10,
 
 def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
                       n_origins: int = 10, models=None, n_paths: int = 4000,
-                      earnings: pd.DataFrame | None = None, straddle: dict | None = None) -> ForecastResult:
+                      earnings: pd.DataFrame | None = None, straddle: dict | None = None,
+                      extra_events: list | None = None) -> ForecastResult:
     """``earnings`` (``data.earnings_history``) widens the bands for reports inside the horizon. ``straddle``
-    (``data.straddle_move`` for the first expiry after the next report) sizes that report's move from options."""
+    (``data.straddle_move`` for the first expiry after the next report) sizes that report's move from options.
+    ``extra_events`` is [(trading days ahead, log moves, one per path)], e.g. an FDA decision (``events.fda_jumps``)."""
     if len(ohlcv) < 320:
         raise ValueError("Need at least ~15 months of daily history for a validated forecast.")
     models = [m() for m in (models or DEFAULT_MODELS)]
@@ -567,6 +569,9 @@ def ensemble_forecast(ohlcv: pd.DataFrame, symbol: str = "", horizon: int = 21,
         implied = {"sd": implied_jump_sd(straddle["move"], n_exp, float(ordinary.iloc[-63:].var())),
                    "straddle": straddle["move"], "expiry": straddle["expiry"]}
     g, sims = garch_with_events(lr, days, steps, horizon, n_paths, implied=implied)
+    for k, jumps in extra_events or []:
+        if 1 <= k <= horizon and jumps is not None and len(jumps) == n_paths:
+            sims[:, k - 1:] += np.asarray(jumps)[:, None]
     # Model disagreement adds epistemic uncertainty on top of GARCH risk.
     disagreement = np.sqrt(sum(s.weight * (np.log(paths[s.name] / last) - (mu - drift)) ** 2 for s in scores))
     rng = np.random.default_rng(11)
