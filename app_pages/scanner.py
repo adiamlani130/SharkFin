@@ -177,7 +177,7 @@ with tabs[0]:
                                             "mom_12_1": st.column_config.NumberColumn("12M return", format="percent"),
                                             "volatility": st.column_config.NumberColumn("Volatility", format="percent")})
                 st.caption("Hold 15-25 of these across different sectors and re-check every month or two rather than "
-                           "concentrating. Check each one on Research & Valuation before buying.")
+                           "concentrating. Check each one on Research before buying.")
                 if uni_name == "S&P 500":  # the live record follows the S&P 500 list only
                     tracking.record(list(show.index[:25]), show["Price"].to_dict())
 

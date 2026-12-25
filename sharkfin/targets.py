@@ -1,17 +1,18 @@
 """A 12-month price target and an ideal range to buy in, for a long-term or growth investor.
 
-Price target. Two views of what a stock is worth: SharkFin's blended fair value (cash-flow model, peer multiples
-and analyst targets) and the analysts' own average 12-month target. The target is their geometric mean; the bear
-and bull cases are the middle of the low and high ends of every method's range. Analysts' targets run too high on
-average, which is why they are only half the target and a fifth of the fair value.
+Price target. The analysts' average 12-month target, with the lowest and highest targets as the bear and bull
+cases. SharkFin used to blend this with its own fair value (a cash-flow model and peer multiples), but that
+number swung with interest rates and assumptions and read far too low for richly priced growth stocks, so it was
+removed in Dec 2026. Analysts' targets run high on average, which is one reason the entry range below asks for a
+15% margin of safety under the target.
 
 Entry range. SharkFin's Nov 2026 study (``growth_lab.entry_zones``) checked where in its price path a stock
 was bought, for every S&P 500 member at each month end since 2006, against what it did over the next 6-12 months.
 Price-path timing barely mattered: the zones were within a few points of each other and flipped between 2006-15
 and 2016-26. The one small, steady edge was buying a market leader on a pullback, RSI(14) under 40 while above its
 200-day average: 2.5 points more over the next 12 months than buying the same leaders on any day in 2006-15,
-and 0.2 points more in 2016-26. So the range is set by value
-first: the top is the price that leaves a margin of safety below the target, and the bottom is where the trend
+and 0.2 points more in 2016-26. So the range is set by the
+target first: the top is the price that leaves a margin of safety below the target, and the bottom is where the trend
 breaks (the 200-day average or the nearest support under the top), with the RSI-40 pullback price as the
 technical hint inside it.
 """
@@ -32,19 +33,16 @@ def _ok(x) -> bool:
         return False
 
 
-def price_target(price: float, fair_value: float, analyst_mean: float, lows: list, highs: list) -> dict:
-    """{"target", "upside", "bear", "bull", "basis"}: the geometric mean of the blended fair value and the analyst
-    mean target (whichever exist), with bear / bull cases from the median of the methods' low and high ends."""
-    parts = [(n, float(v)) for n, v in (("fair value", fair_value), ("analyst target", analyst_mean)) if _ok(v)]
-    if not parts or not _ok(price):
+def price_target(price: float, analyst_mean: float, analyst_low: float = np.nan,
+                 analyst_high: float = np.nan) -> dict:
+    """{"target", "upside", "bear", "bull", "basis"}: the analysts' mean 12-month target, with the lowest and highest
+    targets as the bear and bull cases (25% either side when those are missing). All NaN without a mean target."""
+    if not (_ok(analyst_mean) and _ok(price)):
         return {"target": np.nan, "upside": np.nan, "bear": np.nan, "bull": np.nan, "basis": []}
-    t = float(np.exp(np.mean([np.log(v) for _, v in parts])))
-    lo = [float(x) for x in lows if _ok(x)]
-    hi = [float(x) for x in highs if _ok(x)]
-    bear = float(np.median(lo)) if lo else t * 0.75
-    bull = float(np.median(hi)) if hi else t * 1.25
-    bear, bull = min(bear, t), max(bull, t)
-    return {"target": t, "upside": t / price - 1, "bear": bear, "bull": bull, "basis": [n for n, _ in parts]}
+    t = float(analyst_mean)
+    bear = min(float(analyst_low), t) if _ok(analyst_low) else t * 0.75
+    bull = max(float(analyst_high), t) if _ok(analyst_high) else t * 1.25
+    return {"target": t, "upside": t / price - 1, "bear": bear, "bull": bull, "basis": ["analyst target"]}
 
 
 def rsi_pullback_price(close: pd.Series, level: float = 40.0, n: int = 14) -> float:
@@ -69,7 +67,7 @@ def entry_range(price: float, target: float, close: pd.Series, support: float | 
     pull = rsi_pullback_price(c)
     if not (_ok(target) and _ok(price)):
         return {"low": np.nan, "high": np.nan, "status": "No target", "tone": "neu", "pullback": pull,
-                "sma200": sma200, "note": "Not enough valuation data for a target, so no entry range."}
+                "sma200": sma200, "note": "No analyst target for this stock, so no entry range."}
     high = target / (1 + MARGIN)
     floor = high * (1 - RANGE_DEPTH)
     cands = [x for x in (sma200, support) if _ok(x) and floor <= x < high]

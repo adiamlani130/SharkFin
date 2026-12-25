@@ -54,7 +54,7 @@ pages = {
         st.Page("app_pages/news.py", title="News"),
     ],
     "Stock Analysis": [
-        st.Page("app_pages/research.py", title="Research & Valuation"),
+        st.Page("app_pages/research.py", title="Research"),
         st.Page("app_pages/predictions.py", title="Forecasts"),
     ],
     "Strategies": [

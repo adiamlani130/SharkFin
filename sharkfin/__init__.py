@@ -5,7 +5,7 @@ Pure, testable analytics (no Streamlit imports) used by the UI pages:
 - ``indicators``  vectorised technical indicators (Wilder smoothing, ADX, ATR ...)
 - ``risk``        performance and tail-risk statistics
 - ``forecasting`` walk-forward validated, probabilistic ensemble forecasts
-- ``valuation``   DCF, reverse DCF, peer multiples, quality / distress scores
+- ``valuation``   financial statements, quality / distress scores
 - ``factors``     cross-sectional multi-factor stock ranking + backtest
 - ``portfolio``   HRP, min-variance and max-Sharpe optimisation
 - ``backtest``    rule-based strategy backtester with trading costs

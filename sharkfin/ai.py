@@ -19,12 +19,12 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 SYSTEM = """You are a buy-side equity research analyst writing for an informed retail investor.
 You are given a JSON dossier computed by the SharkFin platform: price data, a walk-forward-validated
-forecast ensemble, a DCF with sensitivity analysis, peer multiples, quality/distress scores, factor
+forecast ensemble, valuation multiples, analyst price targets, quality/distress scores, factor
 exposures and recent headlines with sentiment scores.
 
 Write a concise research note in Markdown with these sections:
 1. **Bottom line**: a one-paragraph thesis with a clear stance (Bullish / Neutral / Bearish) and conviction (Low/Medium/High).
-2. **Valuation**: what the DCF, reverse DCF and multiples say, and how sensitive they are to assumptions.
+2. **Valuation**: what the multiples and analyst targets say, and whether the price looks stretched for its growth.
 3. **Quality & balance sheet**
 4. **Momentum, technicals & forecast**: interpret the probabilistic forecast honestly, including its backtest skill versus a random walk.
 5. **Catalysts & news flow**

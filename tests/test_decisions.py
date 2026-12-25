@@ -40,16 +40,6 @@ def test_rules_validator_drops_unknowns_and_clamps():
     assert builder.describe_strategy(s) if hasattr(builder, "describe_strategy") else True
 
 
-def test_dcf_scenarios_and_exit_multiple():
-    from sharkfin import valuation
-    plain = valuation.dcf(100.0, 0.08, 0.09, 0.025, 0.0, 10.0)
-    with_exit = valuation.dcf(100.0, 0.08, 0.09, 0.025, 0.0, 10.0, exit_multiple=10.0)
-    assert with_exit.value_per_share < plain.value_per_share  # 10x is below the Gordon multiple at 9% / 2.5%
-    sc = valuation.dcf_scenarios(100.0, 0.08, 0.09, 0.025, 0.0, 10.0, 5, 18.0)
-    assert sc["Bear"].value_per_share < sc["Base"].value_per_share < sc["Bull"].value_per_share
-    assert sc["Weighted"] == pytest.approx(0.25 * sc["Bear"].value_per_share + 0.5 * sc["Base"].value_per_share
-                                           + 0.25 * sc["Bull"].value_per_share)
-    assert 8 <= valuation.exit_multiple("Technology") <= 30
 
 
 def test_implied_jump_sd():
