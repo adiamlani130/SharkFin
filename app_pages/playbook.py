@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import breakout_rider, data, leader_dip, live, playbook as pb, ui
+from sharkfin import breakout_rider, data, leader_dip, live, options, playbook as pb, ui
 from sharkfin.explain import tip
 
 ui.header("Strategy Playbook",
@@ -392,6 +392,7 @@ def br_signals(now: pd.DataFrame):
                                        "Strength") if c in show]], width="stretch", key="pb_br_sig", column_config=cfg)
         st.caption(f"{len(sig)} signal{'s' if len(sig) != 1 else ''}, biggest 1-month gainers first (the order the system "
                    "fills its 10 slots).")
+        calls_view(list(sig.index[:6]))
     near = now[~now["Signal"] & (now["Strength"] >= breakout_rider.STRENGTH_MIN) & (now["vs 20-day high"] > -0.03)
                & now["Trend intact"]].sort_values("vs 20-day high", ascending=False)
     if len(near):
@@ -403,6 +404,48 @@ def br_signals(now: pd.DataFrame):
     if len(broken):
         st.caption(f"Trend exits (21-day EMA under the 50-day) among tech leaders: {', '.join(broken.index[:15])}. "
                    "If you hold one of these from a Breakout Rider signal, it sells at the next open.")
+
+
+def calls_view(syms: list[str]):
+    """Optional: the same signals as ~8-month at-the-money calls, priced from today's option chains."""
+    with st.expander("Trade these with calls instead (optional)"):
+        st.markdown(
+            "<div class='sf-note'>We replayed 73 real Breakout Rider trades from Feb 2024 on with ~8-month at-the-money "
+            "calls at real prices. Calls averaged <b>+55% a trade</b> against +12% for the same trades in shares, but the "
+            "median call trade <b>lost 15%</b> and only 42% won: a few big winners carry the average. Used with about a "
+            "quarter of the money you'd put in shares, calls roughly matched shares with the loss capped at the premium. "
+            "This changes nothing in the strategy itself.</div>", unsafe_allow_html=True)
+        if not st.toggle("Load today's option prices", key="pb_br_calls_on"):
+            return
+        ui.fetch_all([(data.long_call, (s,)) for s in syms])
+        rows = []
+        for s in syms:
+            c = data.long_call(s)
+            if not c:
+                continue
+            v = options.call_view(c["price"], c["strike"], c["T"], c["call"])
+            rows.append({"Symbol": s, "Expiry": c["expiry"], "Strike": c["strike"], "Call": c["call"],
+                         "Per contract": v["cost"], "Implied vol": v["iv"], "Breakeven move": v["breakeven_move"],
+                         "Stock +20% in 3 months": v["up20"], "Flat 3 months": v["flat"], "Stock -10% in 3 months": v["down10"],
+                         "Bid/ask spread": c["spread"]})
+        if not rows:
+            st.caption("No usable long-dated option chains for today's signals.")
+            return
+        st.dataframe(pd.DataFrame(rows).set_index("Symbol"), width="stretch", key="pb_br_calls", column_config={
+            "Strike": st.column_config.NumberColumn(format="$%.2f"),
+            "Call": st.column_config.NumberColumn("Call (mid)", format="$%.2f", help="Bid/ask midpoint, per share."),
+            "Per contract": st.column_config.NumberColumn(format="$%.0f", help="100 shares per contract: the most you can lose."),
+            "Implied vol": st.column_config.NumberColumn(format="percent"),
+            "Breakeven move": st.column_config.NumberColumn(format="percent", help="How far the stock must rise by expiry "
+                                                                                   "for the call to break even."),
+            "Stock +20% in 3 months": st.column_config.NumberColumn(format="percent", help="Call's gain or loss, Black-Scholes "
+                                                                                           "at today's implied vol."),
+            "Flat 3 months": st.column_config.NumberColumn(format="percent", help="Time decay alone."),
+            "Stock -10% in 3 months": st.column_config.NumberColumn(format="percent"),
+            "Bid/ask spread": st.column_config.NumberColumn(format="percent", help="Wide spreads (over ~5%) eat into returns."),
+        })
+        st.caption("Breakout Rider sells on the 21-day EMA crossing under the 50-day, usually within a few months, so the "
+                   "call is sold then too. Prices from Yahoo, delayed.")
 
 
 # Dec 2026 test, same rules and costs; buys and sells only count on the review day. Trades per year in brackets.

@@ -707,6 +707,43 @@ def straddle_move(symbol: str, after: str) -> dict:
         return {}
 
 
+@ttl_cache(3600)
+def long_call(symbol: str, days: int = 240) -> dict:
+    """The at-the-money call expiring closest to ``days`` out (within about 6-10 months), at the bid/ask midpoint.
+    {} when Yahoo has no usable chain."""
+    try:
+        t = _yf().Ticker(symbol)
+        today = pd.Timestamp.now().normalize()
+        exps = [e for e in (t.options or ()) if 170 <= (pd.Timestamp(e) - today).days <= 320]
+        if not exps:
+            return {}
+        exp = min(exps, key=lambda e: abs((pd.Timestamp(e) - today).days - days))
+        calls = t.option_chain(exp).calls
+        last = history(symbol, "5d")
+        px = float(last["Close"].iloc[-1]) if len(last) else np.nan
+        mid = ((calls["bid"] + calls["ask"]) / 2).where((calls["bid"] > 0) & (calls["ask"] > 0), calls["lastPrice"])
+        c = calls.assign(m=mid)[mid > 0]
+        if c.empty or not px > 0:
+            return {}
+        row = c.iloc[int(np.argmin(np.abs(c["strike"].values - px)))]
+        if abs(row["strike"] / px - 1) > 0.06:
+            return {}
+        spread = (row["ask"] - row["bid"]) / row["m"] if row["bid"] > 0 and row["ask"] > 0 else np.nan
+        return {"expiry": exp, "strike": float(row["strike"]), "price": px, "call": float(row["m"]),
+                "T": (pd.Timestamp(exp) - today).days / 365, "spread": float(spread),
+                "open_interest": _num(row.get("openInterest"))}
+    except Exception as e:  # pragma: no cover - network
+        log.warning("long_call(%s) failed: %s", symbol, e)
+        return {}
+
+
+def _num(x) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return np.nan
+
+
 @ttl_cache(12 * 3600)
 def earnings_histories(symbols: tuple, workers: int = 6) -> dict:
     """Earnings dates for many symbols in parallel: {symbol: DataFrame}."""

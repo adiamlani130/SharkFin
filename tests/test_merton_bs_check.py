@@ -34,3 +34,25 @@ def test_merton_fattens_far_put_but_not_long_atm_call():
     atm_b = float(jl.bs_price(100, 100, 240 / 365, 0.04, tot, call=True))
     assert far_put_m > 1.5 * far_put_b
     assert abs(atm_m / atm_b - 1) < 0.05
+
+
+def test_app_shock_profile_and_mood_are_sane():
+    from sharkfin import jumps
+    rng = np.random.default_rng(1)
+    r = rng.normal(0, 0.012, 700)
+    r[rng.integers(0, 700, 12)] -= 0.07                      # a dozen shock days
+    close = pd.Series(100 * np.exp(np.cumsum(r)), index=pd.bdate_range("2023-01-02", periods=700))
+    sp = jumps.shock_profile(close)
+    assert sp and sp["drop5_merton"] > sp["drop5_bell"]       # jumps make -5% days more common than a bell curve
+    m = jumps.market_mood(close, {"day": 0.10, "week": 0.15, "month": 0.40})
+    assert m["month"]["label"][0] in ("Nervous", "Fearful") and np.isfinite(m["day"]["move"])
+    assert jumps.mood_label(float("nan"))[0] == "—"
+
+
+def test_call_view_breakeven_and_scenarios():
+    from sharkfin import options
+    p = options.bs_price(100, 100, 0.66, 0.40)
+    v = options.call_view(100, 100, 0.66, p)
+    assert abs(v["iv"] - 0.40) < 1e-4
+    assert v["up20"] > 0 > v["flat"] > v["down10"]
+    assert abs(v["breakeven"] - (100 + p)) < 1e-9

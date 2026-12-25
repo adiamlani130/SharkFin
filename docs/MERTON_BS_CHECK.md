@@ -108,3 +108,46 @@ python -m research.merton_bs_check gap
 ```
 
 The data cache is `.lab6/` (gitignored). Results tables are in `.lab6/out/` and the project files folder `merton-bs-check/results/`.
+
+---
+
+# Part 2: finding Merton a place outside the strategies
+
+Adi asked for creative uses that leave the strategies alone. I tested three ideas, then built the ones that held up. Code: `research/merton_uses.py`. App code: `sharkfin/jumps.py` and `sharkfin/options.py`.
+
+## A. Tail-risk meter: does Merton predict bad days better than a bell curve?
+
+Each week, the test used the trailing two years to predict the chance of a day worse than -3% and a month worse than -10%. It made three predictions: a bell curve (the Black-Scholes assumption), Merton, and plain counting of past bad days. Each was graded on what happened next.
+
+| Day worse than -3% | Actual | Bell curve | Merton | Counting |
+| --- | --- | --- | --- | --- |
+| 50 big stocks, 2002-2026 | 4.9% of days | 6.6% | **5.0%** | 5.1% |
+| S&P 500, 1962-2026 | 0.76% | 0.63% | 0.84% | 0.75% |
+
+Merton is much better calibrated than the bell curve on bad days, but no better than simply counting. For -10% months, all three over-predicted on stocks, and counting was closest. **Verdict: it fixes the bell curve's blind spot, but it isn't magic.**
+
+## B. Stock "shock profile": forecasting next year's -5% days
+
+Each quarter, for 50 large stocks from 2006 to 2026, the test forecast the next year's number of days worse than -5%, using the trailing two years.
+
+| Forecast | Average miss (days) | Rank correlation with what happened |
+| --- | --- | --- |
+| Bell curve | 4.2 | 0.44 |
+| Counting the last two years | 3.6 | 0.40 |
+| **Merton** | **3.4** | **0.44** |
+
+Merton missed by the least in both halves (2004-14 and 2015-26). The bell curve was badly off in both directions: it over-predicted before 2015 and under-predicted after. **This is the one place Merton is the best tool we tested.**
+
+## C. Market mood and confluence
+
+The mood measure is options-implied volatility (VIX1D for today, VIX9D for the week, VIX for the month) divided by Merton's fair volatility from two years of S&P history.
+
+- As a predictor of S&P returns from 1992 to 2026, it was weaker than the plain VIX z-score at every horizon.
+- As a confluence label on Dive Zone and Breakout Rider entries (fearful vs calm markets), the gaps flipped sign between 2006-16 and 2017-26. It's noise.
+- **Verdict: a nice way to describe the mood, with no edge.** The app shows it as context and says so.
+
+## What's in the app now (display only, no strategy changes)
+
+1. **Research → Overview → "Shock profile"** (Merton): expected -5% and -10% days a year, the chance of a -10% month, a fat-tail factor (Merton vs bell curve), and how much of the stock's volatility comes from jumps. Hover text gives the test result above.
+2. **Market Dashboard → "Market mood"** (Merton plus options): Today / This week / This month, each rated Calm, Normal, Nervous or Fearful. The cut-offs are each index's own quartiles and top tenth against Merton fair vol. Each also shows the typical move options price in and history's odds of a big drop. The help text says it's descriptive only.
+3. **Strategy Playbook → Tech Breakout Rider → today's signals → "Trade these with calls instead (optional)"** (Black-Scholes): a toggle loads the ~8-month at-the-money call for each signal, showing cost per contract, implied vol, breakeven move, what the call does if the stock is up 20%, flat, or down 10% after 3 months, and the bid/ask spread. It sits next to the 73-trade real-price result. It only appears on days with signals. The tech switch was off on Dec 24, so it isn't in the screenshots.
