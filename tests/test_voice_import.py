@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
     ("show me my portfolio", "page", {"page": "app_pages/portfolio.py"}),
     ("top performers", "page", {"page": "app_pages/scanner.py"}),
     ("read me today's market brief", "brief", {}),
-    ("what's the fair value of microsoft", "research", {"query": "microsoft"}),
+    ("tell me about microsoft", "research", {"query": "microsoft"}),
     ("should I sell before earnings?", "ask", {}),
     ("", "empty", {}),
 ])

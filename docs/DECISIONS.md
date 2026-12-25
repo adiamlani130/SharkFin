@@ -22,9 +22,10 @@ Notes in quotes are the owner's own words, condensed.
 - Quality: ROIC + margin stability. Momentum: 3/6/12-month blend plus a risk-adjusted part.
 - Track each month's list vs SPY going forward. Does it work?: one short card.
 
-## Research and Valuation
-- DCF: bear / base / bull scenarios. Terminal value: average of Gordon growth and a sector exit multiple.
-- Keep growth blend, CAPM, 40/40/20, market-rank verdict, peers, target and buy range, health checks.
+## Research (was Research and Valuation)
+- Dec 2026: fair value scrapped (DCF, excess-return model, peer-implied prices, 40/40/20 blend, verdict). Adi: not
+  right or realistic. The 12-month target is now the analysts' average target (bear/bull = lowest/highest target);
+  the buy range, peer multiples (as a comparison table only) and health checks stay.
 - News tone: word list; Claude only if close to free.
 - AI note: Sonnet by default, Opus on request.
 

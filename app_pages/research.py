@@ -1,5 +1,5 @@
-"""Single-stock research for a long-term or growth investor: overview, valuation, a 12-month price target with an
-ideal entry range, financials, analysts & news, AI note."""
+"""Single-stock research for a long-term or growth investor: overview, a 12-month price target with an ideal entry
+range, financials, analysts & news, AI note."""
 
 import numpy as np
 import pandas as pd
@@ -11,9 +11,10 @@ from sharkfin import (ai, catalysts, data, factors, leader_dip, levels, live, ra
 from sharkfin import indicators as ind
 from sharkfin.explain import tip
 
-ui.header("Research & Valuation",
-          "One stock, for a long-term or growth investor: the chart and key stats, what it's worth, a 12-month price "
-          "target with an ideal range to buy in, how healthy the business is, and what analysts and the news say.")
+ui.header("Research",
+          "One stock, for a long-term or growth investor: the chart and key stats, how it compares with its peers, "
+          "the analysts' 12-month target with an ideal range to buy in, how healthy the business is, and what analysts "
+          "and the news say.")
 
 top = st.columns([4, 1.4], vertical_alignment="bottom")
 with top[0]:
@@ -221,7 +222,7 @@ if is_financial:  # cash-flow and margin ratios aren't meaningful for banks and 
         qm[k] = np.nan
 r_all = hist["Close"].pct_change().dropna()
 
-tab_names = ["Overview", "Valuation", "Target & entry", "Financials", "Analysts & news"]
+tab_names = ["Overview", "Target & entry", "Financials", "Analysts & news"]
 if ai.available():
     tab_names.append("AI note")
 tabs = st.tabs(tab_names)
@@ -230,7 +231,7 @@ tabs = st.tabs(tab_names)
 # Overview
 # ---------------------------------------------------------------------------
 with tabs[0]:
-    glance = st.container()  # filled in once valuation is computed
+    glance = st.container()  # filled in once the target and the analyst data are in
 
     tf = st.segmented_control("Range", ["1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y"], default="1Y", key="rs_tf",
                               label_visibility="collapsed", persist_state="session")
@@ -280,262 +281,51 @@ with tabs[0]:
         ("Employees", f"{int(inf['fullTimeEmployees']):,}" if inf.get("fullTimeEmployees") else None),
     ])
 
+    with st.expander("Compare with peers"):
+        with st.spinner("Pulling peer multiples…"):
+            peers = peer_table(sym, {k: inf.get(k) for k in ("industry", "industryKey", "sector", "marketCap")})
+        if peers.empty:
+            st.info("Couldn't load the peer group right now (Yahoo didn't return its multiples). Try again in a minute.")
+        else:
+            fcf_i = ui.num(inf.get("freeCashflow"))
+            me = pd.DataFrame([{
+                "Name": f"{name} (this stock)", "Market cap": mcap, "P/E (fwd)": fpe, "P/E (ttm)": pe,
+                "EV/EBITDA": ui.num(inf.get("enterpriseToEbitda")), "EV/Sales": ui.num(inf.get("enterpriseToRevenue")),
+                "P/FCF": mcap / fcf_i if np.isfinite(fcf_i) and fcf_i > 0 else np.nan,
+                "P/B": ui.num(inf.get("priceToBook")), "revenue_growth": rev_g,
+                "ebitda_margin": ui.num(inf.get("ebitdaMargins")), "ROE": ui.num(inf.get("returnOnEquity")),
+                "Gross margin": ui.num(inf.get("grossMargins"))}], index=[sym])
+            tbl = pd.concat([me, peers, peers.median(numeric_only=True).to_frame("Peer median").T.assign(
+                Name="Median of peers")])
+            st.dataframe(tbl.rename(columns={"revenue_growth": "Revenue growth", "ebitda_margin": "EBITDA margin"}),
+                         width="stretch", key="rs_peers", column_config={
+                             "Market cap": st.column_config.NumberColumn("Market cap ($)", format="compact"),
+                             **{c: st.column_config.NumberColumn(format="%.1fx") for c in
+                                ("P/E (fwd)", "P/E (ttm)", "EV/EBITDA", "EV/Sales", "P/FCF", "P/B")},
+                             **{c: st.column_config.NumberColumn(format="percent") for c in
+                                ("Revenue growth", "EBITDA margin", "ROE", "Gross margin")}})
+            st.caption(f"{len(peers)} same-sector companies of similar size. Multiples are context, not a price: a "
+                       "higher multiple can be fair for faster growth or fatter margins.")
+
     sector_box = st.container()  # filled in last: it needs the S&P 500's prices and the peers' earnings
     if inf.get("longBusinessSummary"):
         with st.expander("What the company does"):
             st.write(inf["longBusinessSummary"])
 
 # ---------------------------------------------------------------------------
-# Valuation
+# Analysts' price targets: the basis of the 12-month target and the entry range
 # ---------------------------------------------------------------------------
-dcf_out, bank_out = {}, {}
-with tabs[1]:
-    hero_box = st.container()
-    beta0 = adj_beta if np.isfinite(adj_beta) else ui.num(inf.get("beta"), 1.0)
-    fwd_g = valuation.forward_growth(ad.get("growth_estimates"))
-    g_default = valuation.default_growth(fin, fwd_g, rev_g)
-
-    # ---- Intrinsic value ---------------------------------------------------
-    if is_financial:
-        st.subheader("Intrinsic value: excess-return model",
-                     help="Cash-flow DCFs don't work for banks and insurers (borrowing is their raw material, not "
-                          "financing). Instead a bank is worth its book value scaled by how much its return on equity "
-                          "beats its cost of equity: value = book × (ROE − g) / (cost of equity − g).")
-        with st.expander("Adjust assumptions"):
-            a = st.columns(3)
-            roe_in = a[0].slider("Sustainable ROE", 0.0, 0.30, float(np.clip(ui.num(inf.get("returnOnEquity"), 0.10), 0.0, 0.30)),
-                                 0.005, format="%.3f")
-            g_bank = a[1].slider("Long-run growth", 0.0, 0.05, 0.03, 0.0025, format="%.4f")
-            erp = a[2].slider("Equity risk premium", 0.03, 0.07, valuation.DEFAULT_ERP, 0.0025, format="%.4f")
-        ke = rf + float(np.clip(beta0, 0.3, 3.0)) * erp
-        bvps = ui.num(inf.get("bookValue"))
-        bv = valuation.justified_pb_value(roe_in, ke, g_bank, bvps)
-        if np.isfinite(bv):
-            lo_b = valuation.justified_pb_value(max(roe_in - 0.02, 0), ke, g_bank, bvps)
-            hi_b = valuation.justified_pb_value(roe_in + 0.02, ke, g_bank, bvps)
-            bank_out = {"value": bv, "low": lo_b, "high": hi_b}
-            ui.metrics([
-                {"label": "Value per share", "value": ui.fmt_money(bv), "delta": ui.fmt_pct(bv / price - 1, 1, True)},
-                {"label": "Return on equity", "value": ui.fmt_pct(roe_in)},
-                {"label": "Cost of equity", "value": ui.fmt_pct(ke), "help": "10-year Treasury + beta × equity risk premium."},
-                {"label": "Book value / share", "value": ui.fmt_money(bvps)},
-                {"label": "Justified P/B", "value": ui.fmt_x(bv / bvps, 2), "delta": f"actual {ui.fmt_x(price / bvps, 2)}",
-                 "delta_color": "off", "delta_arrow": "off"},
-            ], key="bank")
-        else:
-            st.info("Not enough data for the excess-return model (needs book value and a return on equity above growth).")
-    else:
-        st.subheader("Intrinsic value: discounted cash flow", help=tip("dcf"))
-        with st.expander("Adjust DCF assumptions"):
-            a1, a2, a3 = st.columns(3)
-            growth = a1.slider("Growth for the first years", -0.10, 0.40, float(round(g_default, 3)), 0.005, format="%.3f",
-                               help="Default: the median of analysts' next-year growth, the latest revenue growth and the "
-                                    "3-year revenue growth rate.")
-            hg_years = a1.slider("Years of that growth", 3, 10, 5, help="After this, growth fades to the terminal rate over 5 years.")
-            tg = a2.slider("Growth forever after", 0.0, 0.04, float(min(0.025, rf)), 0.0025, format="%.4f",
-                           help="Capped near the risk-free rate: no company outgrows the economy forever.")
-            erp = a2.slider("Equity risk premium", 0.03, 0.07, valuation.DEFAULT_ERP, 0.0025, format="%.4f",
-                            help="Extra return investors demand for owning stocks over Treasuries.")
-            beta = a3.number_input("Beta", 0.3, 3.0, float(np.clip(beta0, 0.3, 3.0)), 0.05,
-                                   help=f"Default is the 3-year weekly regression beta, Blume-adjusted (raw {ui.fmt_num(raw_beta)}).")
-            sbc = a3.toggle("Count stock comp as a cost", value=True,
-                            help="Subtracts stock-based compensation from free cash flow, which otherwise overstates owner earnings.")
-        fcf0, fcf_src = valuation.starting_fcf(fin, qfin, inf, subtract_sbc=sbc)
-        w = valuation.wacc(mcap, total_debt, beta, rf, erp, valuation._v(fin.interest_expense()), fin.effective_tax_rate())
-        valid_dcf = np.isfinite(fcf0) and fcf0 > 0 and np.isfinite(shares) and shares > 0 and w.wacc > tg + 0.005
-        if valid_dcf:
-            exit_x = valuation.exit_multiple(inf.get("sector"))
-            scen = valuation.dcf_scenarios(fcf0, growth, w.wacc, tg, net_debt, shares, hg_years, exit_x)
-            res = scen["Base"]
-            implied_g = valuation.reverse_dcf(price, fcf0, w.wacc, tg, net_debt, shares, exit_x)
-            sims = valuation.monte_carlo_dcf(fcf0, growth, w.wacc, tg, net_debt, shares, exit_x=exit_x)
-            p_under = float((sims > price).mean())
-            wv = scen["Weighted"]
-            dcf_out = {"value": wv, "upside": wv / price - 1, "wacc": w.wacc, "exit_multiple": exit_x,
-                       "scenarios": {k: scen[k].value_per_share for k in valuation.SCENARIOS},
-                       "growth": growth, "terminal_growth": tg, "implied_growth": implied_g, "p_undervalued": p_under,
-                       "terminal_share_of_ev": res.terminal_share, "fcf0": fcf0,
-                       "mc_p10": float(np.percentile(sims, 10)), "mc_p90": float(np.percentile(sims, 90))}
-            scen_in = valuation.scenario_inputs(growth, w.wacc, tg, exit_x)
-            ui.metrics([
-                {"label": f"{k} case ({valuation.SCENARIOS[k]:.0%})", "value": ui.fmt_money(scen[k].value_per_share),
-                 "delta": ui.fmt_pct(scen[k].value_per_share / price - 1, 0, True),
-                 "help": f"Growth {scen_in[k][0]:.1%} for {hg_years} years, discount rate {scen_in[k][1]:.1%}, exit at "
-                         f"{scen_in[k][2]:.0f}x free cash flow."} for k in valuation.SCENARIOS
-            ] + [{"label": "Weighted DCF value", "value": ui.fmt_money(wv), "delta": ui.fmt_pct(dcf_out["upside"], 1, True),
-                  "help": "25% bear + 50% base + 25% bull. This is the DCF number used in the fair value."}], key="dcf_scen")
-            ui.metrics([
-                {"label": "WACC", "value": ui.fmt_pct(w.wacc, 2),
-                 "help": f"Cost of equity {w.cost_of_equity:.1%} (CAPM) and after-tax cost of debt {w.cost_of_debt_after_tax:.1%}, "
-                         f"weighted by market values. The 10-year Treasury is {rf:.2%}."},
-                {"label": "Growth priced in", "value": ui.fmt_pct(implied_g), "help": tip("implied_growth")},
-                {"label": "Odds undervalued", "value": ui.fmt_pct(p_under, 0), "help": tip("p_undervalued")},
-                {"label": "Starting FCF", "value": ui.fmt_money(fcf0), "help": f"Source: {fcf_src}."},
-                {"label": "Exit multiple", "value": ui.fmt_x(exit_x, 0) if np.isfinite(exit_x) else None,
-                 "help": "The value after year 10 is the average of two methods: growing forever at the long-run rate, "
-                         "and selling at the sector's typical enterprise value / free cash flow (2010-26 median)."},
-            ], key="dcf")
-            if np.isfinite(implied_g):
-                gap = "more" if implied_g > growth else "less"
-                st.markdown(
-                    f"<div class='sf-note'>At today's price the market is pricing in about <b>{implied_g:.1%}</b> a year "
-                    f"free-cash-flow growth for {hg_years} years. Your assumption is {growth:.1%}, so the market expects "
-                    f"{gap} than you do. The terminal value is {res.terminal_share:.0%} of the total.</div>",
-                    unsafe_allow_html=True)
-            col_l, col_r = st.columns(2)
-            with col_l:
-                scale, unit = (1e9, "B") if fcf0 >= 1e9 else (1e6, "M")
-                years = [f"Y{i}" for i in range(1, len(res.fcf_path) + 1)]
-                fig = go.Figure()
-                fig.add_bar(x=years, y=res.fcf_path / scale, name="Projected FCF", marker_color=ui.BLUE)
-                fig.add_bar(x=years, y=res.fcf_path * res.discount_factors / scale, name="Worth today", marker_color=ui.GREEN)
-                fig.update_layout(title=f"Free cash flow projection (${unit})", barmode="group",
-                                  yaxis=dict(tickprefix="$", ticksuffix=unit))
-                ui.plotly(fig, 340)
-            with col_r:
-                grid = valuation.sensitivity_grid(fcf0, growth, w.wacc, tg, net_debt, shares)
-                up = grid / price - 1
-                fig = go.Figure(go.Heatmap(z=np.clip(up.values * 100, -100, 100), x=grid.columns, y=grid.index, zmid=0,
-                                           colorscale=ui.DIVERGING, showscale=False, xgap=2, ygap=2,
-                                           text=[[f"${v:,.0f}" if np.isfinite(v) else "n/a" for v in row] for row in grid.values],
-                                           texttemplate="%{text}", hovertemplate="WACC %{y}, growth %{x}: %{text}<extra></extra>"))
-                fig.update_layout(title="Value per share by discount rate and long-run growth",
-                                  xaxis_title="Growth forever after", yaxis_title="Discount rate")
-                ui.plotly(fig, 340)
-        else:
-            if not np.isfinite(fcf0):
-                why = "Yahoo has no cash-flow data for this company"
-            elif fcf0 <= 0:
-                why = f"its free cash flow is negative ({ui.fmt_money(fcf0)} a year)"
-            else:
-                why = "the share count is missing"
-            st.info(f"No DCF for {sym}: {why}. A cash-flow model can't value a business that isn't generating cash yet, "
-                    "so the fair value below leans on peer multiples and analyst targets.")
-
-    # ---- Peers ---------------------------------------------------------------
-    st.subheader("Relative value: peer multiples", help=tip("peers"))
-    with st.spinner("Pulling peer multiples…"):
-        peers = peer_table(sym, {k: inf.get(k) for k in ("industry", "industryKey", "sector", "marketCap")})
-    rel_value, rel_lo, rel_hi = np.nan, np.nan, np.nan
-    fcf_info = ui.num(inf.get("freeCashflow"))
-    target = {"price": price, "shares": shares, "net_debt": net_debt,
-              "forward_eps": ui.num(inf.get("forwardEps")), "trailing_eps": ui.num(inf.get("trailingEps")),
-              "ebitda": ui.num(inf.get("ebitda")), "revenue": ui.num(inf.get("totalRevenue")),
-              "fcf_per_share": fcf_info / shares if np.isfinite(shares) and shares else np.nan,
-              "book_per_share": ui.num(inf.get("bookValue")),
-              "P/E (fwd)": fpe, "P/E (ttm)": pe,
-              "EV/EBITDA": ui.num(inf.get("enterpriseToEbitda")), "EV/Sales": ui.num(inf.get("enterpriseToRevenue")),
-              "P/FCF": mcap / fcf_info if np.isfinite(fcf_info) and fcf_info > 0 else np.nan,
-              "P/B": ui.num(inf.get("priceToBook")),
-              "revenue_growth": rev_g, "ebitda_margin": ui.num(inf.get("ebitdaMargins"))}
-    imp = valuation.implied_prices(target, peers) if not peers.empty else pd.DataFrame()
-    if imp.empty:
-        st.info("Couldn't build a peer comparison right now (Yahoo didn't return multiples for this company's peers). "
-                "Try again in a minute.")
-    else:
-        use = imp if is_financial else imp[imp["Multiple"] != "P/B"]
-        use = use if len(use) else imp
-        geo = lambda col: float(np.exp(np.log(use[col].clip(lower=0.01)).mean()))
-        rel_value, rel_lo, rel_hi = geo("Median"), geo("Low (25th)"), geo("High (75th)")
-        imp = imp.assign(**{"Upside (median)": imp["Upside (median)"] * 100})
-        show = imp.rename(columns={"Target": "This stock", "Peer median multiple": "Peer median",
-                                   "Low (25th)": "Implied low", "Median": "Implied price", "High (75th)": "Implied high",
-                                   "Upside (median)": "Upside"})
-        st.dataframe(show[["Multiple", "This stock", "Peer median", "Implied low", "Implied price", "Implied high", "Upside", "Peers"]],
-                     hide_index=True, width="stretch", column_config={
-                         "This stock": st.column_config.NumberColumn(format="%.1fx"),
-                         "Peer median": st.column_config.NumberColumn(format="%.1fx"),
-                         "Implied low": st.column_config.NumberColumn(format="$%.2f", help="At the peers' 25th-percentile multiple."),
-                         "Implied price": st.column_config.NumberColumn(format="$%.2f", help="At the peers' median multiple."),
-                         "Implied high": st.column_config.NumberColumn(format="$%.2f", help="At the peers' 75th-percentile multiple."),
-                         "Upside": st.column_config.NumberColumn(format="%+.0f%%"),
-                         "Peers": st.column_config.NumberColumn(help="Peers with a usable value for this multiple.")})
-        with st.expander(f"Peer group ({len(peers)} companies)"):
-            st.dataframe(peers.rename(columns={"revenue_growth": "Revenue growth", "ebitda_margin": "EBITDA margin"}),
-                         width="stretch", column_config={
-                             "Market cap": st.column_config.NumberColumn("Market cap ($)", format="compact"),
-                             **{c: st.column_config.NumberColumn(format="%.1fx") for c in
-                                ("P/E (fwd)", "P/E (ttm)", "EV/EBITDA", "EV/Sales", "P/FCF", "P/B")},
-                             **{c: st.column_config.NumberColumn(format="percent") for c in
-                                ("Revenue growth", "EBITDA margin", "ROE", "Gross margin")}})
-            reg = valuation.regression_multiple(peers, target)
-            if reg and np.isfinite(target["revenue"]) and np.isfinite(shares):
-                reg_price = (reg["fitted"] * target["revenue"] - net_debt) / shares
-                st.caption(f"Growth- and margin-adjusted EV/Sales: {reg['fitted']:.2f}x vs actual {ui.fmt_num(target['EV/Sales'])}x "
-                           f"(regression across {reg['n']} peers, R² {reg['r2']:.2f}), which implies "
-                           f"{ui.esc(ui.fmt_money(reg_price))} a share.")
-
-    # ---- Blend (rendered at the top of the tab) -----------------------------
-    lo_t, mean_t, hi_t = ui.num(inf.get("targetLowPrice")), ui.num(inf.get("targetMeanPrice")), ui.num(inf.get("targetHighPrice"))
-    apt = (ad or {}).get("analyst_price_targets")
-    if not np.isfinite(mean_t) and isinstance(apt, dict):
-        # Yahoo's quote summary sometimes comes back without targets (often on cloud hosts); its separate
-        # price-target feed usually still has them.
-        lo_t, mean_t, hi_t = ui.num(apt.get("low")), ui.num(apt.get("mean")), ui.num(apt.get("high"))
-    intrinsic_name = "Excess-return model" if is_financial else "DCF"
-    intrinsic = bank_out.get("value", np.nan) if is_financial else dcf_out.get("value", np.nan)
-    fv = valuation.fair_value_summary(price, {
-        intrinsic_name: (intrinsic, 0.4), "Peer multiples": (rel_value, 0.4), "Analyst targets": (mean_t, 0.2)})
-    with hero_box:
-        used = [n for n, v in ((intrinsic_name, intrinsic), ("peer multiples", rel_value), ("analyst targets", mean_t)) if np.isfinite(v)]
-        if np.isfinite(fv["fair_value"]):
-            ui.hero("Blended fair value", ui.fmt_money(fv["fair_value"]).replace("$", "&#36;"),
-                    f"{ui.fmt_pct(fv['upside'], 1, True)} vs the current {ui.fmt_money(price).replace('$', '&#36;')}. "
-                    f"Weighted blend of {', '.join(used)} (intrinsic value 40%, peers 40%, analysts 20%; "
-                    "missing methods are re-weighted). "
-                    f"<b>Cheaper than about {fv['percentile']:.0f}% of S&amp;P 500 stocks</b> on these measures, which "
-                    "sets the verdict: each method reads high or low for most stocks at times (a cash-flow model "
-                    "calls much of the market expensive when rates are high), so the verdict compares the stock with "
-                    "the rest of the market. In a 2010-26 replay, these verdicts did not predict the next year's return."
-                    + (" Only one method had data, so treat it with care." if fv["n_methods"] == 1 else ""),
-                    ui.pill(fv["label"], "pos" if "Under" in fv["label"] else "neg" if "Over" in fv["label"] else "neu"))
-        else:
-            st.info("Not enough data to value this stock (no cash-flow model, peer multiples or analyst targets).")
-        rows = []
-        if is_financial and bank_out:
-            rows.append((intrinsic_name, bank_out["low"], bank_out["value"], bank_out["high"]))
-        elif dcf_out:
-            rows.append(("DCF (10th–90th pct)", dcf_out["mc_p10"], dcf_out["value"], dcf_out["mc_p90"]))
-        if np.isfinite(rel_value):
-            rows.append(("Peer multiples", rel_lo, rel_value, rel_hi))
-        if np.isfinite(mean_t):
-            rows.append(("Analyst targets", lo_t, mean_t, hi_t))
-        lo52, hi52 = ui.num(inf.get("fiftyTwoWeekLow")), ui.num(inf.get("fiftyTwoWeekHigh"))
-        if np.isfinite(lo52) and np.isfinite(hi52):
-            rows.append(("52-week range", lo52, np.nan, hi52))
-        if rows:
-            fig = go.Figure()
-            for i, (lbl, lo_, mid, hi_) in enumerate(rows):
-                colr = ui.MUTED if lbl == "52-week range" else ui.BLUE
-                fig.add_trace(go.Bar(y=[lbl], x=[hi_ - lo_], base=[lo_], orientation="h", marker_color=colr, opacity=0.55,
-                                     width=0.5, showlegend=False,
-                                     hovertemplate=f"{lbl}: ${lo_:,.2f} – ${hi_:,.2f}<extra></extra>"))
-                if np.isfinite(mid):
-                    fig.add_trace(go.Scatter(y=[lbl], x=[mid], mode="markers", showlegend=False,
-                                             marker=dict(symbol="line-ns", size=22, line=dict(width=3, color="#e6e9ef")),
-                                             hovertemplate=f"{lbl} midpoint: ${mid:,.2f}<extra></extra>"))
-            marks = [(price, f"Price ${price:,.2f}", ui.ORANGE, "dot")]
-            if np.isfinite(fv["fair_value"]):
-                marks.append((fv["fair_value"], f"Fair value ${fv['fair_value']:,.2f}", ui.GREEN, "solid"))
-            hi_mark = max(m[0] for m in marks)
-            for x_, txt, colr, dash in marks:
-                fig.add_vline(x=x_, line=dict(color=colr, width=2, dash=dash))
-                # Label to the outside of each line so the two never overlap.
-                right = x_ == hi_mark and len(marks) > 1 or len(marks) == 1
-                fig.add_annotation(x=x_, y=1.0, yref="paper", text=txt, showarrow=False, font=dict(color=colr, size=11),
-                                   yanchor="bottom", xanchor="left" if right else "right", xshift=4 if right else -4)
-            fig.update_layout(title="Valuation ranges", yaxis=dict(autorange="reversed", showgrid=False),
-                              xaxis=dict(tickprefix="$"), margin=dict(t=60, b=40))
-            ui.plotly(fig, 120 + 46 * len(rows))
+lo_t, mean_t, hi_t = ui.num(inf.get("targetLowPrice")), ui.num(inf.get("targetMeanPrice")), ui.num(inf.get("targetHighPrice"))
+apt = (ad or {}).get("analyst_price_targets")
+if not np.isfinite(mean_t) and isinstance(apt, dict):
+    # Yahoo's quote summary sometimes comes back without targets (often on cloud hosts); its separate
+    # price-target feed usually still has them.
+    lo_t, mean_t, hi_t = ui.num(apt.get("low")), ui.num(apt.get("mean")), ui.num(apt.get("high"))
 
 # ---------------------------------------------------------------------------
 # Target & entry: a 12-month price target, the ideal range to buy in, and the long-term checklist
 # ---------------------------------------------------------------------------
-lows = [lo_t] + ([bank_out["low"]] if is_financial and bank_out else [dcf_out["mc_p10"]] if dcf_out else []) + \
-    ([rel_lo] if np.isfinite(rel_value) else [])
-highs = [hi_t] + ([bank_out["high"]] if is_financial and bank_out else [dcf_out["mc_p90"]] if dcf_out else []) + \
-    ([rel_hi] if np.isfinite(rel_value) else [])
-pt = targets.price_target(price, fv["fair_value"], mean_t, lows, highs)
+pt = targets.price_target(price, mean_t, lo_t, hi_t)
 er = targets.entry_range(price, pt["target"], hist["Close"], support)
 
 
@@ -547,23 +337,22 @@ def zone_study() -> pd.DataFrame:
     return pd.read_csv(p) if p.exists() else pd.DataFrame()
 
 
-with tabs[2]:
+with tabs[1]:
     with st.spinner("Ranking against the S&P 500…"):
         ld = dive_zone_status()
     if not np.isfinite(pt["target"]):
-        st.info(f"Not enough valuation data for a price target on {sym} (no cash-flow model, peer multiples or analyst "
-                "targets).")
+        st.info(f"No analyst price target for {sym} right now, so there is no 12-month target or entry range. Yahoo "
+                "sometimes drops the targets for a while: reload in a minute. Small or newly listed companies may have "
+                "no analyst coverage at all.")
     else:
         money = lambda x: ui.fmt_money(x).replace("$", "&#36;")
-        ui.hero("SharkFin 12-month price target", money(pt["target"]),
-                f"{ui.fmt_pct(pt['upside'], 1, True)} from {money(price)}. Bear case {money(pt['bear'])}, bull case "
-                f"{money(pt['bull'])}. The middle of {' and '.join(pt['basis'])}.",
-                ui.pill(fv["label"], "pos" if "Under" in fv["label"] else "neg" if "Over" in fv["label"] else "neu")
-                if np.isfinite(fv["fair_value"]) else "")
-        if "analyst target" not in pt["basis"]:
-            st.warning("Analyst targets didn't load from Yahoo this time, so the target and entry range come from "
-                       "SharkFin's own fair value alone, which runs low for richly priced growth stocks. Reload the "
-                       "page in a minute to bring the analyst view back in.")
+        n_an = ui.num(inf.get("numberOfAnalystOpinions"))
+        ui.hero("Analysts' 12-month target", money(pt["target"]),
+                f"{ui.fmt_pct(pt['upside'], 1, True)} from {money(price)}. The average target"
+                + (f" of {int(n_an)} analysts" if np.isfinite(n_an) and n_an > 0 else "")
+                + f". Bear case {money(pt['bear'])} (lowest target), bull case {money(pt['bull'])} (highest). "
+                "Analysts' targets run optimistic on average, which is why the entry range asks for a margin of "
+                "safety under it.")
         rng = (f"{money(er['low'])} – {money(er['high'])}" if np.isfinite(er["high"]) else "—")
         st.markdown(
             f"<div class='sf-card {'buy' if er['tone'] == 'pos' else 'sell' if er['tone'] == 'neg' else ''}'>"
@@ -573,7 +362,7 @@ with tabs[2]:
             + (f"<div class='row'><b>Timing hint.</b> A dip to about {money(er['pullback'])} would take the 14-day RSI to "
                "40. In SharkFin's study, buying market leaders on a pullback like that (while above the 200-day) did a "
                "little better than buying any day, about 2.5 points over 12 months in 2006-15 and 0.2 in 2016-26. "
-               "Over months, what you pay against what it's worth matters far more than the exact day.</div>"
+               "Over months, the price you pay matters far more than the exact day.</div>"
                if np.isfinite(er["pullback"]) else "") + "</div>", unsafe_allow_html=True)
         fig = go.Figure()
         view_ = hist["Close"].iloc[-252:]
@@ -621,7 +410,7 @@ with tabs[2]:
 # ---------------------------------------------------------------------------
 # Financials (health scores + statements)
 # ---------------------------------------------------------------------------
-with tabs[3]:
+with tabs[2]:
     st.subheader("Financial health")
     ui.metrics([
         {"label": "Piotroski F-score", "value": f"{f_score.score}/9 · {f_score.label}" if f_score else None,
@@ -699,7 +488,7 @@ with tabs[3]:
 analyst = {"target_low": lo_t, "target_mean": mean_t, "target_high": hi_t,
            "recommendation": inf.get("recommendationKey"), "n_analysts": inf.get("numberOfAnalystOpinions")}
 news_agg, ranked = {}, []
-with tabs[4]:
+with tabs[3]:
     st.subheader("Wall Street view")
     rec = str(inf.get("recommendationKey") or "").replace("_", " ").title()
     n_an = inf.get("numberOfAnalystOpinions")
@@ -778,15 +567,9 @@ with tabs[4]:
 # ---------------------------------------------------------------------------
 with glance:
     ui.metrics([
-        {"label": "Fair value", "value": ui.fmt_money(fv["fair_value"]) if np.isfinite(fv["fair_value"]) else None,
-         "delta": f"{ui.fmt_pct(fv['upside'], 0, True)} · {fv['label'].replace('Significantly ', 'very ').lower()}"
-         if np.isfinite(fv["fair_value"]) else None,
-         "delta_color": "normal" if abs(fv["upside"]) >= 0.1 else "off",
-         "help": "Blend of intrinsic value, peer multiples and analyst targets. Details on the Valuation tab."},
         {"label": "12-month target", "value": ui.fmt_money(pt["target"]) if np.isfinite(pt["target"]) else None,
          "delta": ui.fmt_pct(pt["upside"], 0, True) if np.isfinite(pt["target"]) else None,
-         "help": "SharkFin's price target: the middle of the blended fair value and the analysts' average target. "
-                 "Details on Target & entry."},
+         "help": "The analysts' average 12-month price target. Details on Target & entry."},
         {"label": "Entry range", "value": f"{ui.fmt_money(er['low'], 0)} – {ui.fmt_money(er['high'], 0)}"
          if np.isfinite(er["high"]) else None, "delta": er["status"], "delta_color": "off", "delta_arrow": "off",
          "help": "Where a long-term buyer gets a 15% margin of safety under the target. Details on Target & entry."},
@@ -794,8 +577,8 @@ with glance:
          if core["total"] else None, "delta": f"{core['passed']}/{core['total']} checks",
          "delta_color": "off", "delta_arrow": "off", "help": tip("core_long")},
         {"label": "Analysts", "value": rec if rec and rec != "None" else None,
-         "delta": f"target {ui.fmt_pct(mean_t / price - 1, 0, True)}" if np.isfinite(mean_t) else None,
-         "help": "Consensus rating and the average price target vs today's price."},
+         "delta": f"{int(analyst['n_analysts'])} analysts" if ui.num(analyst.get("n_analysts")) > 0 else None,
+         "delta_color": "off", "delta_arrow": "off", "help": "Consensus rating and how many analysts cover the stock."},
         {"label": "Financial strength", "value": f"F-score {f_score.score}/9" if f_score else None,
          "delta": f_score.label if f_score else None, "delta_color": "off", "delta_arrow": "off",
          "help": "Piotroski F-score. Details on the Financials tab."},
@@ -805,7 +588,7 @@ with glance:
 # AI analyst
 # ---------------------------------------------------------------------------
 if ai.available():
-    with tabs[5]:
+    with tabs[4]:
         st.markdown("Claude reads everything SharkFin computed for this stock (valuation, quality, analyst data, "
                     "news and the price data) and writes a structured research note.")
         notes = st.session_state.setdefault("_ai_notes", {})  # one note per stock for this visit: each costs a call
@@ -828,7 +611,6 @@ if ai.available():
                                                        "enterpriseToRevenue", "priceToBook")},
                 "growth": {"revenue_growth_yoy": rev_g, "earnings_growth_yoy": ui.num(inf.get("earningsGrowth")),
                            "revenue_cagr_3y": fin.revenue_cagr(3)},
-                "dcf": dcf_out or "not applicable", "bank_model": bank_out or None, "fair_value": fv,
                 "quality": {"piotroski": f_score.score if f_score else None, "altman_z": z.score if z else None, **qm},
                 "analysts": analyst, "news_sentiment": news_agg,
                 "price_target": pt, "entry_range": {k: er.get(k) for k in ("low", "high", "status", "pullback")},

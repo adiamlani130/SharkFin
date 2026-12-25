@@ -7,7 +7,7 @@ Tap **Tap to speak** and say a command, or type it in the box underneath.
 | Say | What happens |
 | --- | --- |
 | "forecast NVDA for a month" | Opens Forecasts on NVDA, 1-month view (week / month / 3 or 6 months / year) |
-| "research Apple", "what's the fair value of Microsoft" | Opens Research & Valuation on that stock |
+| "research Apple", "tell me about Microsoft" | Opens Research on that stock |
 | "add 10 shares of Apple at 180" | Adds the position (leave out the price to use today's) |
 | "add Tesla to my watchlist" | Adds it to the watchlist |
 | "open the playbook", "show my portfolio", "top performers" | Switches page |

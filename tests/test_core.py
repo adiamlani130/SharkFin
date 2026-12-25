@@ -95,28 +95,9 @@ def test_features_have_no_lookahead(ohlcv):
 
 # --------------------------------------------------------------------- valuation
 
-def test_dcf_gordon_consistency():
-    # Zero growth everywhere -> perpetuity value FCF/WACC (mid-year adjusted).
-    res = valuation.dcf(100, 0.0, 0.10, 0.0, net_debt=0, shares=1, high_growth_years=5, fade_years=0)
-    assert res.enterprise_value == pytest.approx(100 / 0.10 * 1.10 ** 0.5, rel=0.01)
 
 
-def test_reverse_dcf_roundtrip():
-    v = valuation.dcf(50, 0.12, 0.09, 0.025, net_debt=100, shares=10).value_per_share
-    g = valuation.reverse_dcf(v, 50, 0.09, 0.025, 100, 10)
-    assert g == pytest.approx(0.12, abs=1e-4)
 
-
-def test_monte_carlo_dcf_centered():
-    base = valuation.dcf(50, 0.08, 0.09, 0.025, 0, 10).value_per_share
-    sims = valuation.monte_carlo_dcf(50, 0.08, 0.09, 0.025, 0, 10, fcf_sd=0.0, growth_sd=0.001, wacc_sd=0.0001, tg_sd=0.0001)
-    assert np.median(sims) == pytest.approx(base, rel=0.02)
-
-
-def test_wacc_bounds():
-    w = valuation.wacc(1e11, 2e10, beta=1.2, rf=0.04, erp=0.05, interest_expense=1e9, tax_rate=0.21)
-    assert 0.04 < w.wacc < 0.12
-    assert w.weight_equity + w.weight_debt == pytest.approx(1)
 
 
 def _statements():
@@ -162,27 +143,8 @@ def test_fmt_money_negative_sign_before_dollar():
     assert ui.fmt_money(-2.5e9) == "-$2.50B"
 
 
-def test_implied_prices_from_peers():
-    peers = pd.DataFrame({"EV/EBITDA": [8, 10, 12, 14, 200], "P/E (ttm)": [15, 18, 20, 22, 25]})
-    target = {"price": 50, "shares": 10, "net_debt": 100, "ebitda": 50, "trailing_eps": 2.5}
-    df = valuation.implied_prices(target, peers).set_index("Multiple")
-    assert df.loc["P/E (ttm)", "Median"] == pytest.approx(20 * 2.5)
-    # Outlier multiple of 200 is removed by the IQR filter
-    assert df.loc["EV/EBITDA", "Median"] == pytest.approx((11 * 50 - 100) / 10)
 
 
-def test_fair_value_blend():
-    out = valuation.fair_value_summary(100, {"DCF": (120, 1), "Peer multiples": (150, 1), "c": (np.nan, 1)})
-    assert out["fair_value"] == pytest.approx(np.sqrt(120 * 150))
-    assert out["n_methods"] == 2 and out["label"] == "Fairly valued"  # +20% and +50% rank 60th and 72nd in the S&P 500
-    assert valuation.fair_value_summary(100, {"DCF": (500, 1), "Peer multiples": (300, 1)})["label"] == "Significantly undervalued"
-    # A quality grower the DCF calls 40% too dear, peers 23% too dear, analysts 38% cheap: fair for the S&P 500
-    msft = valuation.fair_value_summary(100, {"DCF": (60, 0.4), "Peer multiples": (77, 0.4), "Analyst targets": (138, 0.2)})
-    assert msft["label"] == "Fairly valued" and 30 <= msft["percentile"] <= 70
-    one = valuation.fair_value_summary(100, {"DCF": (10, 1)})  # one method alone is never "significantly" anything
-    assert one["label"] == "Overvalued"
-    both = valuation.fair_value_summary(100, {"DCF": (10, 1), "Peer multiples": (25, 1)})
-    assert both["label"] == "Significantly overvalued"
 
 
 # --------------------------------------------------------------------- factors
@@ -1061,3 +1023,17 @@ def test_forecast_widens_for_reports_and_drifts_after_big_beats():
     assert d[-1] > 0 and "more than 15%" in note
     d0, _ = forecasting.earnings_drift(earn.iloc[:-1], idx, 63)
     assert not d0.any() if len(idx) - 1 - int(idx.get_loc(rep_days[-1])) >= 63 else d0[-1] > 0
+
+
+# --------------------------------------------------------------------- price target
+
+def test_price_target_is_the_analyst_consensus():
+    from sharkfin import targets
+    pt = targets.price_target(100, 130, 90, 180)
+    assert pt["target"] == 130 and pt["upside"] == pytest.approx(0.30)
+    assert pt["bear"] == 90 and pt["bull"] == 180 and pt["basis"] == ["analyst target"]
+    no_range = targets.price_target(100, 120)
+    assert no_range["bear"] == pytest.approx(90) and no_range["bull"] == pytest.approx(150)
+    assert np.isnan(targets.price_target(100, np.nan, 90, 180)["target"])
+    er = targets.entry_range(100, np.nan, pd.Series(np.linspace(80, 100, 300)))
+    assert er["status"] == "No target" and np.isnan(er["high"])

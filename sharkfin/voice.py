@@ -122,8 +122,7 @@ def parse(text: str) -> Command:
     if t in PAGES:
         return Command("page", page=PAGES[t], text=raw)
 
-    m = re.match(r"(?:research|analy[sz]e|value|valuation (?:of|for)|look up|tell me about|what's the fair value of"
-                 r"|what is the fair value of) (.+)$", t)
+    m = re.match(r"(?:research|analy[sz]e|value|valuation (?:of|for)|look up|tell me about) (.+)$", t)
     if m:
         return Command("research", query=_clean(m.group(1)), text=raw)
 
