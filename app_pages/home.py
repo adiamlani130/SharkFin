@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, live, market_today as mt, mystrategy, sentiment, threat, ui
+from sharkfin import data, jumps, live, market_today as mt, mystrategy, sentiment, threat, ui
 
 status, ny = data.market_status()
 ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
@@ -120,6 +120,39 @@ def today_view():
                        "least upside:")
             ui.kv([(k, f"{v:+.1%}") for k, v in up.items()])
 
+
+# ---- Market mood ---------------------------------------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False)
+def _mood(last: str):
+    m = data.download_prices(("^GSPC", "^VIX1D", "^VIX9D", "^VIX"), period="3y")
+    if m.empty or "^GSPC" not in m:
+        return None
+    lastv = lambda s: float(m[s].dropna().iloc[-1]) / 100 if s in m and m[s].notna().any() else np.nan  # noqa: E731
+    return jumps.market_mood(m["^GSPC"], {"day": lastv("^VIX1D"), "week": lastv("^VIX9D"), "month": lastv("^VIX")})
+
+
+mood = _mood(f"{ny:%Y-%m-%d %H}")
+if mood:
+    st.subheader("Market mood", help="How much movement options are pricing for the S&P 500 today, this week and this "
+                                     "month (Cboe's VIX1D, VIX9D and VIX), against the 'fair' volatility Merton's jump "
+                                     "model gets from the last two years of prices. Calm = options charge less than usual "
+                                     "against history (bottom quarter of past days); Nervous = top quarter; Fearful = top "
+                                     "tenth. It describes the "
+                                     "mood only: tested from 1992 to 2026 as a buy/sell signal and as a filter on Dive "
+                                     "Zone and Breakout Rider, it added nothing beyond the VIX itself.")
+    cells = []
+    for h, name in (("day", "Today"), ("week", "This week"), ("month", "This month")):
+        x = mood[h]
+        lab, tn = x["label"]
+        cells.append(f"<div><span class='k' style='display:block'>{name}</span><span class='v' style='display:block'>"
+                     f"{ui.pill(lab, tn)}</span><span class='s' style='display:block'>Options price a typical move of ±{x['move']:.1%}. "
+                     f"{x['ratio']:.2f}x what history justifies. History's odds of a {abs(x['drop']):.0%}+ "
+                     f"drop: {x['odds_history']:.1%}.</span></div>" if np.isfinite(x["move"]) else
+                     f"<div><span class='k' style='display:block'>{name}</span><span class='v' style='display:block'>—</span>"
+                     f"<span class='s' style='display:block'>No options reading.</span></div>")
+    st.markdown(f"<div class='sf-today' style='--c:{ui.BLUE}'><div class='st'>{''.join(cells)}</div>"
+                f"<div class='tx' style='font-size:.8rem'>History: S&amp;P's last two years through Merton's jump model, "
+                f"fair volatility {mood['fair_vol']:.1%} a year.</div></div>", unsafe_allow_html=True)
 
 # ---- Sector rotation ---------------------------------------------------------
 st.subheader("Sectors", help="SPDR sector ETFs. The heatmap shows returns; the map shows which sectors are leading and "

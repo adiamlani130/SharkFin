@@ -26,6 +26,8 @@ ALLOWED_NEGATIVE_SHIFTS = {
     "sharkfin/vault.py": 2,         # broken-feed check: a 25%+ day that snaps straight back the next day (data cleaning)
     "research/sharpe_lab.py": 3,    # calendar only: whether the next session is a turn-of-month / month-end day
     "research/overnight_lab.py": 4,  # the night after a close-time decision; lead-lag's next-bar entry and exit opens
+    "research/merton_bs_check.py": 5,  # next-day return a gate set at the close earns; next-month vol being forecast
+    "research/merton_uses.py": 1,   # mood study: the later S&P return a mood reading is graded against
 }
 
 
