@@ -226,7 +226,7 @@ with left:
             if sig is None:
                 st.caption("Strategy signals appear here once today's scan of the S&P 500 finishes (about a minute).")
     else:
-        st.info("Your watchlist is empty. Add stocks from Research & Valuation or the Portfolio page.")
+        st.info("Your watchlist is empty. Add stocks from Research or the Portfolio page.")
     mine = st.session_state.get("my_strategy") or mystrategy.saved(ui.load_list(mystrategy.LIST))
     held_wl = list(dict.fromkeys(list(wl) + [str(r.get("symbol", "")).upper() for r in st.session_state.portfolio
                                             if isinstance(r, dict) and r.get("symbol")]))

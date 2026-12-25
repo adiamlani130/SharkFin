@@ -152,7 +152,9 @@ def test_research_target_and_entry_tab():
     at = _page("research")
     _ok(at)
     labels = {m.label for m in at.metric}
-    assert {"Fair value", "12-month target", "Entry range"}.issubset(labels)
+    assert {"12-month target", "Entry range"}.issubset(labels)
+    assert not any("fair value" in lab.lower() or "dcf" in lab.lower() for lab in labels)  # fair value was scrapped
+    assert [t.label for t in at.tabs][:4] == ["Overview", "Target & entry", "Financials", "Analysts & news"]
     assert any("Ideal entry range" in md.value for md in at.markdown)
     assert any("vs its sector" in lab for lab in labels) and {"Shark Score", "Value", "Risk"}.issubset(labels)
     assert not any(t.label == "Trade setup" for t in at.tabs)
