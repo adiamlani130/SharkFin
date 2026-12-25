@@ -48,11 +48,3 @@ def test_app_shock_profile_and_mood_are_sane():
     assert m["month"]["label"][0] in ("Nervous", "Fearful") and np.isfinite(m["day"]["move"])
     assert jumps.mood_label(float("nan"))[0] == "—"
 
-
-def test_call_view_breakeven_and_scenarios():
-    from sharkfin import options
-    p = options.bs_price(100, 100, 0.66, 0.40)
-    v = options.call_view(100, 100, 0.66, p)
-    assert abs(v["iv"] - 0.40) < 1e-4
-    assert v["up20"] > 0 > v["flat"] > v["down10"]
-    assert abs(v["breakeven"] - (100 + p)) < 1e-9

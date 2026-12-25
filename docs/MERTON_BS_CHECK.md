@@ -93,7 +93,7 @@ Merton only matters for short-dated, far out-of-the-money options. None of Shark
 
 ## Where they belong in the app
 
-1. **Black-Scholes: a small "trade it with calls" card on Breakout Rider signals.** For each live signal it would show the real ~8-month at-the-money call: premium, breakeven, implied vol, and what it pays if the stock does what past Breakout winners did. It would carry a plain warning that most calls lose and the average comes from a few winners. This is the one place the evidence supports.
+1. **Black-Scholes: a small "trade it with calls" card on Breakout Rider signals** (built, then left out: see Part 2). For each live signal it would show the real ~8-month at-the-money call: premium, breakeven, implied vol, and what it pays if the stock does what past Breakout winners did. It would carry a plain warning that most calls lose and the average comes from a few winners. This is the one place the evidence supports.
 2. **Merton: no place in the product.** Its gate is beaten by a 200-day line. Its fair vol is beaten by VIX. Its edge in pricing crash puts only matters when you have no market quotes, and the app has them. It's still a good interview story: "I tested a jump-diffusion model against Black-Scholes on 66 years of S&P data and real option prices. It explained the option skew far better but added no trading edge, so I left it out."
 
 ## Run it
@@ -113,7 +113,7 @@ The data cache is `.lab6/` (gitignored). Results tables are in `.lab6/out/` and 
 
 # Part 2: finding Merton a place outside the strategies
 
-Adi asked for creative uses that leave the strategies alone. I tested three ideas, then built the ones that held up. Code: `research/merton_uses.py`. App code: `sharkfin/jumps.py` and `sharkfin/options.py`.
+Adi asked for creative uses that leave the strategies alone. I tested three ideas, then built the ones that held up. Code: `research/merton_uses.py`. App code: `sharkfin/jumps.py`.
 
 ## A. Tail-risk meter: does Merton predict bad days better than a bell curve?
 
@@ -150,4 +150,4 @@ The mood measure is options-implied volatility (VIX1D for today, VIX9D for the w
 
 1. **Research → Overview → "Shock profile"** (Merton): expected -5% and -10% days a year, the chance of a -10% month, a fat-tail factor (Merton vs bell curve), and how much of the stock's volatility comes from jumps. Hover text gives the test result above.
 2. **Market Dashboard → "Market mood"** (Merton plus options): Today / This week / This month, each rated Calm, Normal, Nervous or Fearful. The cut-offs are each index's own quartiles and top tenth against Merton fair vol. Each also shows the typical move options price in and history's odds of a big drop. The help text says it's descriptive only.
-3. **Strategy Playbook → Tech Breakout Rider → today's signals → "Trade these with calls instead (optional)"** (Black-Scholes): a toggle loads the ~8-month at-the-money call for each signal, showing cost per contract, implied vol, breakeven move, what the call does if the stock is up 20%, flat, or down 10% after 3 months, and the bid/ask spread. It sits next to the 73-trade real-price result. It only appears on days with signals. The tech switch was off on Dec 24, so it isn't in the screenshots.
+3. A Black-Scholes calls view on Breakout Rider signals was built and then left out (Dec 25). At the same money at risk (a quarter of a share position), calls only roughly matched shares, so the view would not help anyone decide better.
