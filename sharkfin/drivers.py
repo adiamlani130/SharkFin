@@ -192,10 +192,11 @@ def drivers(horizon: int, *, info: dict, earnings: dict, estimates: dict, news: 
             if np.isfinite(chg):
                 parts.append(f"next year's EPS estimate {chg:+.1%} in {span} days")
             if np.isfinite(bal):
-                parts.append(f"{bal:+.0%} net upward revisions")
+                parts.append(f"net revisions {bal:+.0%} (ups minus downs)")
             if parts:
                 x = chg if np.isfinite(chg) else bal / 10
-                add("Analyst estimates", ", ".join(parts).capitalize(), _tone(x, 0.01, -0.01),
+                txt = ", ".join(parts)
+                add("Analyst estimates", txt[:1].upper() + txt[1:], _tone(x, 0.01, -0.01),
                     "Rising estimates tend to lead the price over the next few months.")
         elif k == "rating":
             rm, n = _num(info.get("recommendationMean")), _num(info.get("numberOfAnalystOpinions"))

@@ -114,7 +114,11 @@ hr {margin: 1.4rem 0 !important; border-color: var(--sf-line) !important;}
 [data-testid="stMetricLabel"] p {color: var(--sf-muted) !important; font-size: .8rem !important; font-weight: 500;}
 [data-testid="stMetricValue"] {white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-variant-numeric: tabular-nums; letter-spacing: -0.01em;}
-[data-testid="stMetricDelta"] {font-size: .8rem; font-variant-numeric: tabular-nums;}
+[data-testid="stMetricDelta"] {font-size: .8rem; font-variant-numeric: tabular-nums; max-width: 100%;}
+/* let long labels and deltas wrap onto a second line instead of ending in "..." */
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] *, [data-testid="stMetricDelta"] * {
+  white-space: normal !important; overflow: visible !important; text-overflow: clip !important;}
+[data-testid="stMetricDelta"] {height: auto !important; line-height: 1.35;}
 [data-testid="stMetricChart"] svg {background-color: transparent !important;}
 /* metric rows built with ui.metrics(): responsive grid that wraps instead of squashing */
 .block-container {container-type: inline-size;}
@@ -153,10 +157,10 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 
 /* ---------- cards and text ---------- */
 .sf-card {background: var(--sf-panel); border: 1px solid var(--sf-line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px;}
-.sf-card.buy {border-left: 3px solid var(--sf-up);} .sf-card.sell {border-left: 3px solid var(--sf-down);}
+.sf-card.buy {border-color: rgba(var(--sf-up-rgb),.38);} .sf-card.sell {border-color: rgba(var(--sf-down-rgb),.38);}
 .sf-card .t {font-weight: 600; font-size: 1.02rem; color: var(--sf-text);}
 .sf-card .row {margin-top: 6px; font-size: .87rem; color: var(--sf-body); line-height: 1.55;}
-.sf-hero {background: var(--sf-panel); border: 1px solid var(--sf-line); border-left: 3px solid var(--sf-accent); border-radius: 10px;
+.sf-hero {background: var(--sf-panel); border: 1px solid var(--sf-line); border-radius: 10px;
   padding: 18px 20px; margin-bottom: 14px;}
 .sf-hero .k {color: var(--sf-muted); font-size: .82rem; font-weight: 500;}
 .sf-hero .v {font-size: 1.95rem; font-weight: 500; letter-spacing: -0.02em; color: var(--sf-strong); line-height: 1.25;
@@ -197,10 +201,10 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 [data-testid="stAlert"] {border-radius: 10px;}
 .sf-tape {white-space: nowrap; overflow: hidden; border-bottom: 1px solid var(--sf-line); padding: 6px 0 10px 0; margin-bottom: 8px;}
 /* ---------- strategy playbook ---------- */
-.sf-strats {display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; margin-bottom: .6rem;}
+.sf-strats {display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .7rem; margin-bottom: .6rem;}
 @container (max-width: 1000px) {.sf-strats {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 @container (max-width: 560px) {.sf-strats {grid-template-columns: minmax(0, 1fr);}}
-.sf-strat {background: var(--sf-panel); border: 1px solid var(--sf-line); border-top: 2px solid var(--c); border-radius: 10px; padding: 14px 16px;}
+.sf-strat {background: var(--sf-panel); border: 1px solid var(--sf-line); border-radius: 10px; padding: 14px 16px;}
 .sf-strat .nm {font-weight: 600; color: var(--sf-text); font-size: .98rem;}
 .sf-strat .tg {color: var(--c); font-size: .78rem; font-weight: 500; margin-top: 2px;}
 .sf-strat .big {font-size: 1.65rem; font-weight: 500; color: var(--sf-strong); letter-spacing: -0.02em; margin-top: 8px;
@@ -212,10 +216,10 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 .sf-steps li {margin-bottom: 6px;} .sf-steps b {color: var(--sf-text);}
 
 /* ---------- market dashboard: today ---------- */
-.sf-today {background: var(--sf-panel); border: 1px solid var(--sf-line); border-left: 3px solid var(--c, var(--sf-accent)); border-radius: 12px;
+.sf-today {background: var(--sf-panel); border: 1px solid var(--sf-line); border-radius: 10px;
   padding: 16px 18px; margin: .2rem 0 .8rem;}
 .sf-today .hd {display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;}
-.sf-today .lb {font-size: 1.35rem; font-weight: 600; color: var(--sf-strong); letter-spacing: -0.01em;}
+.sf-today .lb {font-size: 1.35rem; font-weight: 600; color: var(--c, var(--sf-strong)); letter-spacing: -0.01em;}
 .sf-today .tx {color: var(--sf-body); font-size: .92rem; line-height: 1.6; margin-top: 6px;}
 .sf-today .st {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem 1.4rem; margin-top: 12px;
   font-variant-numeric: tabular-nums;}
@@ -232,12 +236,9 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 .sf-themes {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin: .3rem 0 1rem;}
 @container (max-width: 1000px) {.sf-themes {grid-template-columns: repeat(2, minmax(0, 1fr));}}
 @container (max-width: 600px) {.sf-themes {grid-template-columns: minmax(0, 1fr);}}
-.sf-theme {position: relative; background: linear-gradient(180deg, var(--sf-panel-hi), var(--sf-panel) 60%); border: 1px solid var(--sf-line);
-  border-radius: 12px; padding: 14px 16px 13px; overflow: hidden;
-  transition: transform .35s var(--sf-ease), border-color .35s ease, box-shadow .35s ease;
-  animation: sf-rise .6s var(--sf-ease) both;}
-.sf-theme::before {content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--c); opacity: .85;}
-.sf-theme:hover {transform: translateY(-3px); border-color: var(--sf-line-hover); box-shadow: 0 14px 30px -18px rgba(var(--sf-shadow-rgb),.8);}
+.sf-theme {position: relative; background: var(--sf-panel); border: 1px solid var(--sf-line);
+  border-radius: 10px; padding: 14px 16px 13px; overflow: hidden; transition: border-color .2s ease;}
+.sf-theme:hover {border-color: var(--sf-line-hover);}
 .sf-theme .top {display: flex; align-items: center; gap: 4px; flex-wrap: wrap;}
 .sf-theme .hz {margin-left: auto; color: var(--sf-faint); font-size: .74rem;}
 .sf-theme .nm {font-weight: 600; color: var(--sf-strong); font-size: 1.04rem; margin-top: 10px;}
@@ -247,9 +248,6 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 .sf-theme .nums b {font-weight: 600; color: var(--sf-text);} .sf-theme .nums b.sf-up {color: var(--sf-up);} .sf-theme .nums b.sf-down {color: var(--sf-down);}
 .sf-theme .tk {margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px;}
 .sf-theme .tk code {background: rgba(var(--sf-accent-rgb),.1); color: var(--sf-link); border-radius: 5px; padding: 1px 6px; font-size: .74rem;}
-.sf-themes .sf-theme:nth-child(2) {animation-delay: .04s} .sf-themes .sf-theme:nth-child(3) {animation-delay: .08s}
-.sf-themes .sf-theme:nth-child(4) {animation-delay: .12s} .sf-themes .sf-theme:nth-child(5) {animation-delay: .16s}
-.sf-themes .sf-theme:nth-child(6) {animation-delay: .2s} .sf-themes .sf-theme:nth-child(n+7) {animation-delay: .24s}
 .sf-stages {display: grid; gap: 8px;} .sf-stage {display: flex; gap: 10px; align-items: baseline; font-size: .88rem; color: var(--sf-body);}
 .sf-stage .sf-pill {flex: 0 0 auto; min-width: 84px; text-align: center;}
 .sf-cols {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem; margin-top: .4rem;}
@@ -269,29 +267,14 @@ html {scroll-behavior: smooth;}
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"],
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"],
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
-  animation: sf-rise .5s var(--sf-ease) both;}
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > :nth-child(2) {animation-delay: .03s;}
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > :nth-child(3) {animation-delay: .06s;}
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > :nth-child(4) {animation-delay: .09s;}
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > :nth-child(5) {animation-delay: .12s;}
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > :nth-child(n+6) {animation-delay: .15s;}
-.sf-rise {animation: sf-rise .6s var(--sf-ease) both;}
-.sf-head h1 {animation: sf-rise .55s var(--sf-ease) both;}
-.sf-head p {animation: sf-rise .55s .06s var(--sf-ease) both;}
-.sf-head {position: relative;}
-.sf-head::after {content: ""; position: absolute; left: 0; bottom: -1px; height: 1px; width: 120px;
-  background: var(--sf-grad); animation: sf-fade 1s .2s ease both;}
-.sf-card, .sf-hero, .sf-strat, [data-testid="stMetric"] {
-  transition: transform .3s var(--sf-ease), border-color .3s ease, box-shadow .3s ease, background-color .3s ease;}
-.sf-card:hover, .sf-strat:hover {transform: translateY(-2px); border-color: var(--sf-line-hover); box-shadow: 0 12px 26px -18px rgba(var(--sf-shadow-rgb),.85);}
-[data-testid="stMetric"]:hover {transform: translateY(-1px); box-shadow: 0 10px 22px -18px rgba(var(--sf-shadow-rgb),.9);}
-.sf-hero {background: linear-gradient(135deg, rgba(var(--sf-accent-rgb),.08), transparent 55%), var(--sf-panel);}
+  animation: sf-fade .25s ease both;}
+.sf-rise {animation: sf-fade .25s ease both;}
+.sf-card, .sf-hero, .sf-strat, [data-testid="stMetric"] {transition: border-color .2s ease, background-color .3s ease;}
+.sf-card:hover, .sf-strat:hover {border-color: var(--sf-line-hover);}
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-pills"],
 [data-testid="stBaseButton-segmented_control"], [data-testid="stBaseButton-pillsActive"],
 [data-testid="stBaseButton-segmented_controlActive"] {
   transition: background-color .2s ease, border-color .2s ease, color .2s ease, transform .15s ease, box-shadow .2s ease !important;}
-[data-testid="stBaseButton-primary"]:hover {box-shadow: 0 6px 18px -8px rgba(var(--sf-accent-rgb),.7);}
-[data-testid="stBaseButton-primary"]:active, [data-testid="stBaseButton-secondary"]:active {transform: translateY(1px) scale(.99);}
 .stTabs [data-baseweb="tab-highlight"] {transition: left .35s var(--sf-ease), width .35s var(--sf-ease) !important;
   background: var(--sf-accent) !important; height: 2px !important; border-radius: 2px;}
 .stTabs [data-baseweb="tab-panel"] {animation: sf-fade .35s ease both;}
@@ -322,8 +305,7 @@ html {scroll-behavior: smooth;}
 #sf-mode button:hover {color: var(--sf-text);}
 #sf-mode svg {width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;}
 #sf-mode button[data-mode="night"] svg {fill: currentColor; stroke: none;}
-#sf-mode button[aria-pressed="true"] {background: var(--sf-grad); color: #fff; cursor: default;
-  box-shadow: 0 4px 14px -6px rgba(var(--sf-accent-rgb),.7);}
+#sf-mode button[aria-pressed="true"] {background: var(--sf-accent); color: var(--sf-on-accent); cursor: default;}
 #sf-mode button:focus-visible {outline: 2px solid var(--sf-link); outline-offset: 1px;}
 @media (max-width: 640px) {#sf-mode {left: .6rem; bottom: .6rem;} #sf-mode span {display: none;} #sf-mode button {padding: 6px 8px;}}
 [data-testid="stSidebarContent"] {padding-bottom: 3.6rem;}
@@ -382,16 +364,16 @@ def theme_css(m: str) -> str:
     pal = PALETTES[m]
     vars_ = "".join(f"--sf-{k}: {v};" for k, v in pal.items())
     if m == "night":
-        glow = ("radial-gradient(55% 40% at 0% 0%, rgba(52,211,153,.13), transparent 70%), "
-                "radial-gradient(45% 38% at 100% 0%, rgba(168,85,247,.15), transparent 70%), "
-                "radial-gradient(60% 45% at 75% 100%, rgba(59,130,246,.11), transparent 70%)")
+        glow = ("radial-gradient(55% 40% at 0% 0%, rgba(52,211,153,.07), transparent 70%), "
+                "radial-gradient(45% 38% at 100% 0%, rgba(168,85,247,.08), transparent 70%), "
+                "radial-gradient(60% 45% at 75% 100%, rgba(59,130,246,.06), transparent 70%)")
         waves = _waves(["#34d399", "#3b82f6", "#a855f7"], .16)
         side = "linear-gradient(180deg, rgba(52,211,153,.05), transparent 30%, rgba(168,85,247,.06)), #04050b"
     else:
-        glow = ("radial-gradient(42% 34% at 100% 0%, rgba(244,114,182,.2), transparent 70%), "
-                "radial-gradient(38% 30% at 82% 6%, rgba(251,146,60,.12), transparent 70%), "
-                "radial-gradient(40% 36% at 0% 100%, rgba(251,146,60,.11), transparent 70%), "
-                "radial-gradient(34% 30% at 14% 96%, rgba(219,39,119,.09), transparent 70%)")
+        glow = ("radial-gradient(42% 34% at 100% 0%, rgba(244,114,182,.11), transparent 70%), "
+                "radial-gradient(38% 30% at 82% 6%, rgba(251,146,60,.07), transparent 70%), "
+                "radial-gradient(40% 36% at 0% 100%, rgba(251,146,60,.06), transparent 70%), "
+                "radial-gradient(34% 30% at 14% 96%, rgba(219,39,119,.05), transparent 70%)")
         waves = _waves(["#f472b6", "#fb923c", "#c026d3"], .22)
         side = "linear-gradient(180deg, rgba(244,114,182,.08), transparent 35%, rgba(251,146,60,.08)), #fff8f7"
     return f"""<style>
@@ -599,9 +581,11 @@ def note(text: str, label: str = "ⓘ How to read this"):
     st.markdown(tip(text, label), unsafe_allow_html=True)
 
 
-def header(title: str, subtitle: str = ""):
+def header(title: str, subtitle: str = "", meta: str = ""):
+    """Page title; ``subtitle`` goes in the "What this page does" tooltip, ``meta`` (HTML) is a visible line under it."""
     sub = tip(subtitle, "ⓘ What this page does") if subtitle else ""
-    st.markdown(f"<div class='sf-head'><h1>{_html.escape(title)}</h1>{sub}</div>", unsafe_allow_html=True)
+    line = f"<p>{meta}</p>" if meta else ""
+    st.markdown(f"<div class='sf-head'><h1>{_html.escape(title)}</h1>{line}{sub}</div>", unsafe_allow_html=True)
 
 
 def metrics(items, key: str | None = None, hide_missing: bool = True, cols: int | None = None):
@@ -667,12 +651,12 @@ def hero(label: str, value: str, sub: str = "", badge: str = ""):
 
 def threat_banner(th) -> None:
     """LOW / MEDIUM / HIGH banner for a ``threat.Threat``, with the signs behind the score."""
-    tone_, edge = {"LOW": ("pos", "--sf-up"), "MEDIUM": ("neu", "--sf-neu-ink"), "HIGH": ("neg", "--sf-down")}[th.level]
+    tone_, edge = {"LOW": ("pos", "--sf-up"), "MEDIUM": ("neu", "--sf-neu"), "HIGH": ("neg", "--sf-down")}[th.level]
     hits = th.triggered
     sub = ("Nothing on the checklist is flashing." if not hits else
            "Driven by: " + "; ".join(f"{h(x['name'].lower())} ({h(x['detail'])})" for x in
                                      sorted(hits, key=lambda x: -x["points"])[:3]) + ".")
-    st.markdown(f"<div class='sf-hero' style='border-left-color: var({edge})'><div class='k'>Portfolio threat level</div>"
+    st.markdown(f"<div class='sf-hero' style='border-color: rgba(var({edge}-rgb),.4)'><div class='k'>Portfolio threat level</div>"
                 f"<div class='v'>{pill(th.level, tone_)} {th.score:.0f}<span style='font-size:1rem;opacity:.6'> / 100</span>"
                 f"</div><div class='s'>{sub}</div></div>", unsafe_allow_html=True)
     with st.expander("How the threat level is scored"):
@@ -1036,8 +1020,7 @@ def walk_forward_table(wf: dict, key: str, note: str = ""):
 
 def disclaimer():
     st.markdown("<div style='height:1.5rem'></div>", unsafe_allow_html=True)
-    st.caption("SharkFin is an educational research tool, not investment advice. Models are probabilistic and can be wrong; "
-               "past performance does not guarantee future results.")
+    st.caption("SharkFin is a research tool, not investment advice. Past results don't guarantee future ones.")
 
 
 def esc(text: str) -> str:
