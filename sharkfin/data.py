@@ -752,6 +752,31 @@ def treasury_yields() -> pd.DataFrame:
         return pd.DataFrame()
 
 
+GEX_CSV = "https://squeezemetrics.com/monitor/static/DIX.csv"
+
+
+@ttl_cache(3 * 3600, stale=3600, disk=True)
+def gex_history() -> pd.DataFrame:
+    """SqueezeMetrics' free daily DIX/GEX file since May 2011: columns price (S&P 500 close), dix and gex (dealers'
+    estimated gamma, dollars per 1% move), one row per session, published after the close. Empty frame if the site
+    can't be reached (the pages then leave GEX out)."""
+    import io
+
+    import requests
+
+    try:
+        r = requests.get(GEX_CSV, timeout=15, headers={"User-Agent": "Mozilla/5.0 SharkFin"})
+        r.raise_for_status()
+        df = pd.read_csv(io.StringIO(r.text))
+        df.index = pd.to_datetime(df.pop("date"), errors="coerce")
+        df = df[df.index.notna()].sort_index().apply(pd.to_numeric, errors="coerce")
+        df = df[~df.index.duplicated(keep="last")]
+        return df[["price", "dix", "gex"]].dropna(subset=["price", "gex"]) if {"price", "gex"} <= set(df) else pd.DataFrame()
+    except Exception as e:
+        log.warning("SqueezeMetrics GEX file failed: %s", e)
+        return pd.DataFrame()
+
+
 def _treasury(col: str) -> pd.Series:
     t = treasury_yields()
     return t[col].dropna() if col in t else pd.Series(dtype=float)
