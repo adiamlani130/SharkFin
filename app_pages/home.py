@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import data, jumps, live, market_today as mt, mystrategy, sentiment, threat, ui
+from sharkfin import data, gex, jumps, live, market_today as mt, mystrategy, sentiment, threat, ui
 
 status, ny = data.market_status()
 ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
@@ -131,17 +131,51 @@ def _mood(last: str):
     return jumps.market_mood(m["^GSPC"], {"day": lastv("^VIX1D"), "week": lastv("^VIX9D"), "month": lastv("^VIX")})
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _gex(last: str):
+    g = data.gex_history()
+    if g.empty:
+        return None
+    v = data.download_prices(("^VIX",), period="max")
+    return gex.outlook(g, v["^VIX"] if "^VIX" in v else None)
+
+
+def gex_line(o) -> str:
+    """One line for the GEX reading beside the VIX, or a note that it's missing."""
+    if not o:
+        return ("<div class='sf-driver'>" + ui.pill("GEX n/a", "neu") + "<span class='sf-muted'>SqueezeMetrics' GEX file "
+                "could not be reached, so the dealer-gamma reading is left out for now.</span></div>")
+    vix_band = {"low": "calm", "mid": "middling", "high": "high"}.get(o["vix_band"], "")
+    txt = (f"Dealer gamma (GEX) ${o['gex'] / 1e9:,.1f}B on {o['date']:%b %d}, higher than {o['pct']:.0%} of the past year. ")
+    txt += {"Amplified": "Low GEX: dealers' hedging tends to add to moves, so swings run bigger than the VIX alone says. ",
+            "Cushioned": "High GEX: dealers' hedging tends to damp moves, so days run quieter than the VIX alone says. ",
+            "Normal": "GEX is in its normal range, so it changes little. "}[o["regime"]]
+    if np.isfinite(o["expected_move"]):
+        txt += (f"After days like this the S&P's next move averaged {o['ratio']:.2f}x the VIX's priced move: "
+                f"±{o['expected_move']:.2%} today (VIX {o['vix']:.1f} prices ±{o['implied_day']:.2%}). ")
+    if np.isfinite(o.get("drop_odds_both", np.nan)) and o["n_both"] >= 30 and vix_band:
+        txt += f"With the VIX {vix_band} and GEX here, a 2%+ drop came next {o['drop_odds_both']:.1%} of the time ({o['n_both']:,} days)."
+    elif np.isfinite(o.get("drop_odds", np.nan)):
+        txt += f"A 2%+ drop came next {o['drop_odds']:.1%} of the time."
+    if o["stale"]:
+        txt += f" Note: the latest GEX reading is {o['age_days']} days old."
+    return f"<div class='sf-driver'>{ui.pill('GEX ' + o['regime'], o['tone'])}<span>{ui.h(txt)}</span></div>"
+
+
 mood = _mood(f"{ny:%Y-%m-%d %H}")
-if mood:
+gx = _gex(f"{ny:%Y-%m-%d %H}")
+if mood or gx:
     st.subheader("Market mood", help="How much movement options are pricing for the S&P 500 today, this week and this "
                                      "month (Cboe's VIX1D, VIX9D and VIX), against the 'fair' volatility Merton's jump "
                                      "model gets from the last two years of prices. Calm = options charge less than usual "
                                      "against history (bottom quarter of past days); Nervous = top quarter; Fearful = top "
                                      "tenth. It describes the "
                                      "mood only: tested from 1992 to 2026 as a buy/sell signal and as a filter on Dive "
-                                     "Zone and Breakout Rider, it added nothing beyond the VIX itself.")
+                                     "Zone and Breakout Rider, it added nothing beyond the VIX itself. The GEX line "
+                                     "adds SqueezeMetrics' dealer-gamma estimate: it says how big the next day's move "
+                                     "tends to be next to what the VIX prices, not which way it goes.")
     cells = []
-    for h, name in (("day", "Today"), ("week", "This week"), ("month", "This month")):
+    for h, name in (("day", "Today"), ("week", "This week"), ("month", "This month")) if mood else ():
         x = mood[h]
         lab, tn = x["label"]
         cells.append(f"<div><span class='k' style='display:block'>{name}</span><span class='v' style='display:block'>"
@@ -150,9 +184,19 @@ if mood:
                      f"drop: {x['odds_history']:.1%}.</span></div>" if np.isfinite(x["move"]) else
                      f"<div><span class='k' style='display:block'>{name}</span><span class='v' style='display:block'>—</span>"
                      f"<span class='s' style='display:block'>No options reading.</span></div>")
-    st.markdown(f"<div class='sf-today' style='--c:{ui.BLUE}'><div class='st'>{''.join(cells)}</div>"
-                f"<div class='tx' style='font-size:.8rem'>History: S&amp;P's last two years through Merton's jump model, "
-                f"fair volatility {mood['fair_vol']:.1%} a year.</div></div>", unsafe_allow_html=True)
+    hist = (f"<div class='tx' style='font-size:.8rem'>History: S&amp;P's last two years through Merton's jump model, "
+            f"fair volatility {mood['fair_vol']:.1%} a year.</div>" if mood else "")
+    st.markdown(f"<div class='sf-today' style='--c:{ui.BLUE}'>" + (f"<div class='st'>{''.join(cells)}</div>" if cells else "") +
+                f"<div class='sf-drivers'>{gex_line(gx)}</div>{hist}</div>", unsafe_allow_html=True)
+    if gx and gx["stats"].get("by_gex"):
+        with st.expander("How GEX changes the size of the next day's move"):
+            s_ = gx["stats"]
+            st.caption(f"S&P 500, {s_['start']:%b %Y} to {s_['end']:%b %Y} ({s_['n']:,} days). Each day's GEX is ranked "
+                       "against the year before it only, then compared with the next day's move. Tested out of sample: "
+                       "the bands were set on 2012-2020 and held in 2021-2026 (bottom fifth 0.72x the VIX's priced move "
+                       "and 7.1% odds of a 2% drop, top fifth 0.48x and 0.8%). It is a size signal, not a direction "
+                       "signal: GEX as a buy/sell rule or as a filter on Dive Zone and Breakout Rider did not help.")
+            st.dataframe(gex.band_table(s_), hide_index=True, width="stretch")
 
 # ---- Sector rotation ---------------------------------------------------------
 st.subheader("Sectors", help="SPDR sector ETFs. The heatmap shows returns; the map shows which sectors are leading and "

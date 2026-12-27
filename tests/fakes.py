@@ -105,6 +105,7 @@ def install(monkeypatch):
     monkeypatch.setattr(data, "straddle_move", lambda symbol, after: {"expiry": after, "strike": 100.0, "price": 100.0, "move": 0.06})
     monkeypatch.setattr(data, "alpaca_keys", lambda: None)
     monkeypatch.setattr(data, "sp500_spells", sp500_spells)
+    monkeypatch.setattr(data, "gex_history", gex_history)
 
 
 def sp500_spells():
@@ -174,3 +175,9 @@ def earnings_history(symbol, limit=28):
     df = pd.DataFrame({"EPS Estimate": est, "Reported EPS": rep, "Surprise(%)": sur},
                       index=idx.tz_localize("America/New_York"))
     return df.iloc[::-1]
+
+
+def gex_history():
+    px = history("^GSPC")["Close"]
+    rng = np.random.default_rng(7)
+    return pd.DataFrame({"price": px, "dix": 0.43, "gex": 4e9 + 2e9 * rng.standard_normal(len(px))}, index=px.index)

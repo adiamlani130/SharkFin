@@ -28,6 +28,7 @@ ALLOWED_NEGATIVE_SHIFTS = {
     "research/overnight_lab.py": 4,  # the night after a close-time decision; lead-lag's next-bar entry and exit opens
     "research/merton_bs_check.py": 5,  # next-day return a gate set at the close earns; next-month vol being forecast
     "research/merton_uses.py": 1,   # mood study: the later S&P return a mood reading is graded against
+    "sharkfin/gex.py": 1,           # the next day's S&P move a GEX reading is graded against (descriptive stats)
 }
 
 
