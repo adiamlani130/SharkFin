@@ -49,6 +49,15 @@ def pct(x, digits=1, sign=False):
     return ui.fmt_pct(x, digits, sign) if x is not None and np.isfinite(x) else "—"
 
 
+def best_line(name: str) -> str:
+    """'Best year 2026: +54.9% (to Dec 18)' from the shipped daily returns."""
+    b = pb.best_year(series[name])
+    if not b:
+        return ""
+    to = f" (to {b['to']:%b} {b['to'].day})" if b["partial"] else ""
+    return f"Best year since 2021: {b['year']} <b>{b['return']:+.0%}</b>{to} · last 12 months {b['last_12m']:+.0%}"
+
+
 # ---- Overview ---------------------------------------------------------------
 def overview():
     cards = []
@@ -58,6 +67,7 @@ def overview():
             f"<div class='sf-strat' style='--c:{ui.color(pb.COLORS[k])}'><div class='nm'>{ui.h(k)}</div>"
             f"<div class='tg'>{ui.h(TAGS[k])}</div><div class='big'>{f['return']:.1%}<span> a year</span></div>"
             f"<div class='sub'>Sharpe {f['sharpe']:.2f} · worst drop {abs(f['worst']):.0%} · 2022 {f['y2022']:+.0%}</div>"
+            f"<div class='sub'>{best_line(k)}</div>"
             f"<div class='bl'>{ui.h(BLURB[k])}</div></div>")
     st.markdown(f"<div class='sf-strats'>{''.join(cards)}</div>", unsafe_allow_html=True)
     st.caption("Oct 13 2021 to Dec 18 2026, after 0.1% costs on every buy and sell, on the stocks that were in the S&P 500 "
@@ -314,6 +324,16 @@ def breakout_view():
             "after 90 trading days). Up to 10 positions; cash earns T-bill interest.",
         ])
     with b:
+        b = pb.best_year(series[BR])
+        if b:
+            to = f" so far (to {b['to']:%b} {b['to'].day})" if b["partial"] else ""
+            text_card(f"Its best year: {b['year']}",
+                      f"Breakout Rider made <b>{b['return']:+.1%}</b> in {b['year']}{to}, its best year since the "
+                      "out-of-sample grade began in 2021, "
+                      f"against {pb.yearly({'q': series[QQQ]})['q'].get(b['year'], np.nan):+.1%} for QQQ. Most of it "
+                      "came from memory and chip-equipment stocks (SanDisk, Micron, Seagate, Western Digital, Lam) "
+                      "that it bought between late 2025 and spring 2026. A year like that is the upside of a strategy that leans on "
+                      "a few big winners, not the normal year.", "buy")
         text_card("Why it works",
                   "Trend following. Tech leaders breaking out tend to keep running for months, because the earnings "
                   "revisions and fund flows behind them don't stop overnight. It is wrong half the time, but losers "
