@@ -92,6 +92,20 @@ def yearly(series: dict) -> pd.DataFrame:
     return pd.DataFrame({k: (1 + v.dropna()).groupby(v.dropna().index.year).prod() - 1 for k, v in series.items()})
 
 
+def best_year(r: pd.Series, start="2022-01-01") -> dict:
+    """The calendar year from ``start`` on with the biggest return (a year still running counts, to its last
+    day), and the last 12 months (252 sessions). The default start is the first full year of the out-of-sample
+    grade."""
+    last_12m = float((1 + r.dropna().iloc[-252:]).prod() - 1) if r.notna().any() else np.nan
+    r = r.loc[start:].dropna()
+    if r.empty:
+        return {}
+    y = (1 + r).groupby(r.index.year).prod() - 1
+    yr = int(y.idxmax())
+    return {"year": yr, "return": float(y.loc[yr]), "to": r.index[-1], "partial": yr == r.index[-1].year,
+            "last_12m": last_12m}
+
+
 def growth(series: dict, start=GRADE[0], end=None, amount: float = 10_000) -> pd.DataFrame:
     """What ``amount`` became in each series, from ``start``."""
     return pd.DataFrame({k: amount * (1 + v.loc[start:end].fillna(0)).cumprod() for k, v in series.items()})
