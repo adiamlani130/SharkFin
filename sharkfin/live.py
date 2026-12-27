@@ -1,4 +1,4 @@
-"""Today's readings for the playbook strategies, shared by the Strategy Playbook, Top Performers, Research and
+"""Today's readings for the three playbook strategies, shared by the Strategy Playbook, Top Performers, Research and
 the Market Dashboard. Everything here is cached in the data layer, so pages can call it freely."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import data, day_night, leader_dip, three_generals
+from . import breakout_rider, data, day_night, leader_dip
 
 SECTOR_ETFS = tuple(data.SECTOR_ETFS.values())
 # Index futures trade nearly around the clock, so their move since the last settlement is the pre-market / overnight mood.
@@ -41,18 +41,17 @@ def _warm() -> None:
     data.prefetch([(data.download_prices, (OVERVIEW,), {"period": "1y"}), (data.news, (HEADLINES,)), (market_inputs, ()),
                    (sp500_close, ()), (data.infos, (MEGA_CAPS,))])
     # Today's strategy signals (the Dashboard's watchlist and the Playbook read them); slower, so after the rest.
-    data.prefetch([(leader_dip_today, ()), (generals_today, ())], workers=2)
+    data.prefetch([(leader_dip_today, ()), (breakout_today, ())], workers=2)
 
 
 def watch_signals(symbols) -> dict | None:
-    """{symbol: "Dive Zone buy" / "Three Generals hold" / exit readings} from today's saved scans, or None while those
+    """{symbol: "Dive Zone buy" / "Breakout Rider buy" / exit readings} from today's saved scans, or None while those
     scans haven't finished (they start in the background; this never waits for them)."""
-    if not (leader_dip_today.cached() and generals_today.cached()):
-        threading.Thread(target=lambda: data.prefetch([(leader_dip_today, ()), (generals_today, ())], workers=2),
+    if not (leader_dip_today.cached() and breakout_today.cached()):
+        threading.Thread(target=lambda: data.prefetch([(leader_dip_today, ()), (breakout_today, ())], workers=2),
                          daemon=True, name="sharkfin-signals").start()
         return None
-    ld, tg = leader_dip_today(), generals_today()
-    held = set(tg.get("generals", [])) if tg else set()
+    ld, br = leader_dip_today(), breakout_today()
     out = {}
     for s in symbols:
         tags = []
@@ -61,8 +60,11 @@ def watch_signals(symbols) -> dict | None:
                 tags.append("Dive Zone buy")
             elif "Sell signal" in ld and bool(ld.at[s, "Sell signal"]):
                 tags.append("Dive Zone exit")
-        if s in held:
-            tags.append("Three Generals hold" if tg.get("on") else "Three Generals pick (switch off)")
+        if len(br) and s in br.index:
+            if bool(br.at[s, "Signal"]):
+                tags.append("Breakout buy")
+            elif "Trend intact" in br and not bool(br.at[s, "Trend intact"]):
+                tags.append("Breakout trend broke")
         out[s] = ", ".join(tags)
     return out
 
@@ -121,16 +123,24 @@ def switches() -> dict:
         reg = leader_dip.regime(m["spy"], m["vix"] if len(m["vix"]) else None)
         out["leader_dip"] = {"on": bool(on.iloc[-1]), "gap": reg.get("gap200"), "vix": reg.get("vix"),
                              "panic": reg.get("panic"), "idle": reg.get("idle_cash")}
-    if generals_today.cached():
-        tg = generals_today()
-        if tg:
-            out["generals"] = {"on": tg["on"], "breadth": tg["breadth_then"], "breadth_now": tg["breadth_now"],
-                               "on_now": tg["on_now"], "decided": tg["decided"]}
+    if len(m["qqq"]) > 60:
+        q = m["qqq"].astype(float)
+        f, s = q.ewm(span=breakout_rider.FAST, adjust=False).mean(), q.ewm(span=breakout_rider.SLOW, adjust=False).mean()
+        out["breakout"] = {"on": bool(breakout_rider.qqq_gate(q).iloc[-1]), "gap": float(f.iloc[-1] / s.iloc[-1] - 1)}
     return out
 
 
 def sp500_ohlcv(period: str = "2y") -> dict:
     return data.download_ohlcv(tuple(data.universe("S&P 500")), period=period)
+
+
+def tech_ohlcv(period: str = "2y") -> dict:
+    """Breakout Rider's stocks: cut from the S&P 500 panel when that covers them, else their own download."""
+    names = breakout_rider.tech_universe(data.sp500_table())
+    if set(names) <= set(data.universe("S&P 500")):
+        frames = sp500_ohlcv(period)
+        return {f: x[[s for s in names if s in x]] for f, x in frames.items()}
+    return data.download_ohlcv(tuple(names), period=period)
 
 
 def sector_ret3(ohlc: dict, period: str = "2y") -> pd.DataFrame | None:
@@ -191,17 +201,22 @@ def dive_zone_walk_forward(years: int, cash: str, slots: int, cost_bps: float, r
 
 
 @data.ttl_cache(1800, disk=True)
-def generals_today() -> dict:
-    """Three Generals at the last close: the generals picked at the last month-end, the troops' switch then and now,
-    and the biggest tech names by dollar volume ({} when prices can't be downloaded)."""
-    ohlc = sp500_ohlcv()
-    if "Close" not in ohlc or ohlc["Close"].shape[1] < 10 or "Volume" not in ohlc:
-        return {}
-    etf = data.download_prices(three_generals.TECH_ETFS + three_generals.OTHER_ETFS, period="2y")
-    spy = market_inputs()["spy"]
-    if etf.empty or not len(spy):
-        return {}
-    return three_generals.latest(ohlc, etf, spy)
+def breakout_today() -> pd.DataFrame:
+    """Every tech stock's Breakout Rider reading at the last close."""
+    ohlc = tech_ohlcv()
+    if "Close" not in ohlc or ohlc["Close"].shape[1] < 10:
+        return pd.DataFrame()
+    return breakout_rider.latest(ohlc, market_inputs()["qqq"])
+
+
+@data.ttl_cache(3600)
+def tech_gains() -> pd.Series:
+    """Tech stocks' 6-month gains: the yardstick for Breakout Rider's strength rank."""
+    ohlc = tech_ohlcv()
+    if "Close" not in ohlc:
+        return pd.Series(dtype=float)
+    c = ohlc["Close"].astype(float)
+    return (c / c.shift(breakout_rider.STRENGTH_DAYS) - 1).iloc[-1].dropna()
 
 
 def day_night_today() -> dict:
@@ -217,7 +232,7 @@ def day_night_today() -> dict:
     return out
 
 
-def summary_rows(ld: pd.DataFrame | None, br: dict | None, dn: dict | None = None) -> list[dict]:
+def summary_rows(ld: pd.DataFrame | None, br: pd.DataFrame | None, dn: dict | None = None) -> list[dict]:
     """One status line per strategy for dashboards."""
     sw = switches()
     rows = []
@@ -228,11 +243,10 @@ def summary_rows(ld: pd.DataFrame | None, br: dict | None, dn: dict | None = Non
                  "Note": ("SPY above its 200-day" if ldsw.get("gap", np.nan) and ldsw.get("gap", 0) > 0 else
                           "VIX panic: buying allowed" if ldsw.get("panic") else "SPY below its 200-day: no new trades")
                  if ldsw else "market data unavailable"})
-    tg = br if isinstance(br, dict) else {}
-    rows.append({"Strategy": "Three Generals", "Switch": tg.get("on"),
-                 "Today": (("Holding " if tg.get("on") else "In T-bills; picks ") + ", ".join(tg.get("generals", []))
-                           if tg.get("generals") else "Holdings on the Strategy Playbook page"),
-                 "Note": (f"{tg['breadth_now']:.0%} of tech stocks above their 200-day (needs "
-                          f"{three_generals.BREADTH_MIN:.0%} at the month-end check)" if tg.get("breadth_now") is not None
-                          and np.isfinite(tg["breadth_now"]) else "tech data unavailable")})
+    brsw = sw.get("breakout", {})
+    n_br = int(br["Signal"].sum()) if br is not None and len(br) else None
+    rows.append({"Strategy": "Tech Breakout Rider", "Switch": brsw.get("on"),
+                 "Today": (f"{n_br} signal{'s' if n_br != 1 else ''}" if n_br is not None else "Signals on the Strategy Playbook page"),
+                 "Note": ("QQQ 21-day EMA above its 50-day" if brsw.get("on") else "QQQ 21-day EMA under its 50-day: no new trades")
+                 if brsw else "QQQ data unavailable"})
     return rows

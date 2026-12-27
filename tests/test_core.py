@@ -572,9 +572,9 @@ def test_playbook_numbers_match_the_research():
         assert abs(st_["Return per year"] - f["return"]) < 0.005 and abs(st_["Sharpe"] - f["sharpe"]) < 0.01
         assert abs(st_["Worst drop"] - f["worst"]) < 0.005 and abs(st_["2022"] - f["y2022"]) < 0.005
     both = pb.stats(pb.mix(d, pb.WEIGHTS).loc[pb.GRADE[0]:pb.GRADE[1]], d["tbill"])
-    assert abs(both["Return per year"] - pb.FACTS[pb.MIX]["return"]) < 0.005
-    w = pb.best_weights(d)  # picked on 2006-21 only: the page's 60 / 40
-    assert round(w[pb.LD], 1) == pb.WEIGHTS[pb.LD]
+    assert abs(both["Return per year"] - pb.FACTS["Both (70 / 30)"]["return"]) < 0.005
+    w = pb.best_weights(d)  # picked on 2006-21 only: 80-90% Dive Zone, as the page says
+    assert 0.8 <= round(w[pb.LD], 1) <= 0.9
     sp = pb.split(100_000)
     assert abs(sum(v["sleeve"] for v in sp.values()) - 100_000) < 1e-6
 
@@ -698,20 +698,16 @@ def test_alpaca_bars_retries_a_failed_span_and_never_returns_a_holed_history(mon
     assert run(2).empty                          # still failing: no history rather than one missing a quarter
 
 
-def test_live_three_generals_reading(monkeypatch):
-    from sharkfin import data, live, three_generals as tg
+def test_live_breakout_readings_match_breakout_rider(monkeypatch):
+    from sharkfin import breakout_rider, data, live
     from tests import fakes
     fakes.install(monkeypatch)
     data._cache.clear()
-    now = live.generals_today()
-    assert now and len(now["generals"]) <= tg.N and set(now["generals"]) <= set(fakes.SYMS)
-    assert now["decided"] <= now["asof"] and now["decided"] in tg.month_ends(fakes.history("SPY").index)
-    assert now["on"] == (now["breadth_then"] >= tg.BREADTH_MIN)
-    sw = live.switches()["generals"]
-    assert sw["on"] == now["on"]
-    live.leader_dip_today()
-    tags = live.watch_signals(tuple(fakes.SYMS))
-    assert tags is not None and all(("Three Generals" in tags[s]) == (s in now["generals"]) for s in fakes.SYMS)
+    sw = live.switches()["breakout"]
+    assert sw["on"] == bool(breakout_rider.qqq_gate(fakes.history("QQQ")["Close"]).iloc[-1])
+    ohlc = live.tech_ohlcv()
+    want = breakout_rider.signal_frames(ohlc)["gain"].iloc[-1].dropna()
+    pd.testing.assert_series_equal(live.tech_gains(), want, check_names=False)
     data._cache.clear()
 
 
