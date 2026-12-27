@@ -9,8 +9,8 @@ import streamlit as st
 from sharkfin import data, speculation as sp, ui
 
 ui.header("Speculation Radar",
-          "Big trends caught early: the bottleneck behind each one, what would prove it, what could kill it, "
-          "and whether the market has started to notice. Small bets only.")
+          "Long-horizon themes: the bottleneck behind each one, what would prove it, what could kill it, "
+          "and whether prices have started to move. Small bets only.")
 
 TONE_COLOR = {"pos": ui.GREEN, "info": ui.BLUE, "neu": ui.MUTED, "neg": ui.RED}
 STAGE_COLOR = {k: TONE_COLOR[v[1]] for k, v in sp.STAGES.items()}
@@ -49,8 +49,8 @@ theme_stage = dict(zip(themes["key"], themes["stage"])) if len(themes) else {}
 # How to use it
 # ---------------------------------------------------------------------------
 st.markdown(
-    "<div class='sf-hero sf-rise'><div class='k'>The idea</div>"
-    "<div class='v' style='font-size:1.45rem'>Find the bottleneck before the crowd does.</div>"
+    "<div class='sf-hero'><div class='k'>How to use this page</div>"
+    "<div class='v' style='font-size:1.45rem'>Themes built around a supply bottleneck</div>"
     "<div class='s'>Micron and SanDisk didn't come out of nowhere: memory was the thing AI couldn't get enough of, "
     "and the stocks started turning up months before the headlines. Each theme below names its bottleneck, the "
     "evidence so far, and a radar reading of whether the market has started to notice. "

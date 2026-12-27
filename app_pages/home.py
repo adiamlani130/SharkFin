@@ -8,7 +8,7 @@ import streamlit as st
 from sharkfin import data, gex, jumps, live, market_today as mt, mystrategy, sentiment, threat, ui
 
 status, ny = data.market_status()
-ui.header("Market Dashboard", ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
+ui.header("Market Dashboard", meta=ui.pill(f"NYSE {status}", "pos" if status == "Open" else "neu") +
           f"{ny:%A, %b %d · %I:%M %p} ET")
 
 with st.spinner("Loading markets…"):
@@ -184,8 +184,8 @@ if mood or gx:
                      f"drop: {x['odds_history']:.1%}.</span></div>" if np.isfinite(x["move"]) else
                      f"<div><span class='k' style='display:block'>{name}</span><span class='v' style='display:block'>—</span>"
                      f"<span class='s' style='display:block'>No options reading.</span></div>")
-    hist = (f"<div class='tx' style='font-size:.8rem'>History: S&amp;P's last two years through Merton's jump model, "
-            f"fair volatility {mood['fair_vol']:.1%} a year.</div>" if mood else "")
+    hist = (f"<div class='tx' style='font-size:.8rem'>\"What history justifies\" is the S&amp;P's volatility over the last "
+            f"two years, with jump days counted: {mood['fair_vol']:.1%} a year.</div>" if mood else "")
     st.markdown(f"<div class='sf-today' style='--c:{ui.BLUE}'>" + (f"<div class='st'>{''.join(cells)}</div>" if cells else "") +
                 f"<div class='sf-drivers'>{gex_line(gx)}</div>{hist}</div>", unsafe_allow_html=True)
     if gx and gx["stats"].get("by_gex"):

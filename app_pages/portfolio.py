@@ -104,7 +104,7 @@ with st.expander("Import from a screenshot", icon=":material/photo_camera:"):
 ui.alerts_box()
 
 if not ss.portfolio:
-    st.info("Add your first position to see live P/L, risk analytics and optimised allocations.")
+    st.info("Add your first position to see live P/L, risk analytics and optimized allocations.")
     st.stop()
 
 # ---- Holdings -----------------------------------------------------------------------------
@@ -261,7 +261,7 @@ with tabs[1]:
 
 with tabs[2]:
     if len(held) < 2:
-        st.info("Add at least two holdings with a year of history to run the optimiser.")
+        st.info("Add at least two holdings with a year of history to run the optimizer.")
     else:
         cap = st.slider("Max weight per holding", 0.1, 1.0, 0.35, 0.05, key="pf_cap", persist_state="session")
         R = rets[held].iloc[-756:].dropna()
