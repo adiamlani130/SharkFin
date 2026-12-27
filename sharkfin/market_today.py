@@ -128,9 +128,21 @@ def headline_drivers(articles: list[dict], min_hits: int = 3, top: int = 3) -> l
         rx = re.compile(pat, re.I)
         hits = [a for a in articles if rx.search(f"{a.get('title', '')} {a.get('summary', '')}")]
         if len(hits) >= min_hits:
-            counts.append({"driver": theme, "hits": len(hits), "example": hits[0].get("title", ""),
+            # prefer a headline that names the theme in its title, not just in the summary
+            hits.sort(key=lambda a: not rx.search(a.get("title", "")))
+            counts.append({"driver": theme, "hits": len(hits), "titles": [_clean_title(a.get("title", "")) for a in hits],
                            "share": len(hits) / max(len(articles), 1)})
-    return sorted(counts, key=lambda d: -d["hits"])[:top]
+    out, used = sorted(counts, key=lambda d: -d["hits"])[:top], set()
+    for d in out:  # a different example headline for each theme
+        titles = d.pop("titles")
+        d["example"] = next((t for t in titles if t not in used), titles[0] if titles else "")
+        used.add(d["example"])
+    return out
+
+
+def _clean_title(t: str) -> str:
+    """Drop the " - Publisher" tail that news feeds add to headlines."""
+    return re.sub(r"\s+[-|–]\s+[^-|–]{1,40}$", "", t.strip()) or t
 
 
 def sector_leaders(sector_closes: pd.DataFrame, names: dict) -> dict:
