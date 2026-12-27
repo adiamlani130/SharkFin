@@ -264,7 +264,7 @@ with left:
                 "1D": st.column_config.NumberColumn(format="percent"),
                 "1M": st.column_config.NumberColumn(format="percent"),
                 "Trend": st.column_config.LineChartColumn("2 months", width="small"),
-                "Signal": st.column_config.TextColumn(help="Today's Dive Zone and Tech Breakout Rider readings at the "
+                "Signal": st.column_config.TextColumn(help="Today's Dive Zone and Three Generals readings at the "
                                                            "last close: a buy signal, or an exit reading if you hold it."),
             })
             if sig is None:

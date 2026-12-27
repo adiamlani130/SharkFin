@@ -5,10 +5,10 @@ import pytest
 
 from sharkfin import alerts, store, threat
 
-SIG = {"dive": ["AAPL"], "breakout": ["NVDA", "AMD"],
+DAY = pd.Timestamp("2026-11-30")
+SIG = {"dive": ["AAPL"],
        "dive_table": pd.DataFrame({"Signal": [True, False], "Sell signal": [False, True]}, index=["AAPL", "TSLA"]),
-       "breakout_table": pd.DataFrame({"Signal": [True, True, False], "Trend intact": [True, True, False]},
-                                      index=["NVDA", "AMD", "MSFT"])}
+       "generals": {"decided": DAY, "asof": DAY, "on": True, "generals": ["NVDA", "MSFT", "AAPL"]}}
 
 
 def _th(level, score):
@@ -32,9 +32,9 @@ def test_compose_signals_exits_and_threat(monkeypatch):
     monkeypatch.setattr(alerts, "portfolio_threat", lambda rows: _th("HIGH", 60))
     title, body, prio, level = alerts.compose({"topic": "x"}, [{"symbol": "tsla", "shares": 1}, {"symbol": "MSFT", "shares": 1}],
                                               SIG, "MEDIUM")
-    assert "3 signals" in title and prio == "high" and level == "HIGH"
-    assert "Dive Zone buys: AAPL" in body and "Breakout Rider buys: NVDA, AMD" in body
-    assert "MSFT (Breakout trend broke)" in body and "TSLA (Dive Zone exit)" in body
+    assert "1 signal" in title and prio == "high" and level == "HIGH"
+    assert "Dive Zone buys: AAPL" in body and "Three Generals for next month: hold NVDA, MSFT, AAPL" in body
+    assert "TSLA (Dive Zone exit)" in body and "MSFT (" not in body
     assert "MEDIUM -> HIGH" in body
 
 
@@ -48,7 +48,7 @@ def test_threat_only_when_it_rises_or_is_high():
 def test_quiet_day_sends_nothing(monkeypatch):
     monkeypatch.setattr(alerts, "portfolio_threat", lambda rows: _th("LOW", 0))
     _, body, _, level = alerts.compose({"signals": False}, [{"symbol": "AAPL", "shares": 1}],
-                                       {"dive": [], "breakout": []}, "LOW")
+                                       {"dive": [], "generals": {}}, "LOW")
     assert body == "" and level == "LOW"
 
 
@@ -87,3 +87,11 @@ def test_compose_adds_own_strategy_earnings_and_shark(monkeypatch):
     _, body, _, _ = alerts.compose({"signals": False, "mine": False, "earnings": False, "shark": False},
                                    [{"symbol": "TSLA", "shares": 1}], {}, None, ["AMD"], {"entry": [1]}, "x")
     assert body == ""
+
+
+def test_generals_line_only_on_its_check_day():
+    g = dict(SIG["generals"])
+    assert "hold NVDA" in alerts.generals_line(g)
+    assert alerts.generals_line({**g, "asof": DAY + pd.Timedelta(days=1)}) is None
+    assert "switch off" in alerts.generals_line({**g, "on": False})
+    assert alerts.generals_line({}) is None

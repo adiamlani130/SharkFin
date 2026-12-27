@@ -780,7 +780,7 @@ def alerts_box():
                               help="Works like a password: anyone who knows it can read your alerts. Keep it long and random.")
         st.code(topic, language=None)
         c = st.columns(3)
-        sig = c[0].toggle("New Dive Zone / Breakout buys", cfg["signals"], key="sf_al_sig")
+        sig = c[0].toggle("New Dive Zone buys / Three Generals changes", cfg["signals"], key="sf_al_sig")
         hold = c[1].toggle("Exit signals on my holdings", cfg["holdings"], key="sf_al_hold")
         thr = c[2].toggle("Threat level rises or is HIGH", cfg["threat"], key="sf_al_thr")
         c = st.columns(3)

@@ -1,11 +1,13 @@
-"""The Strategy Playbook: SharkFin's two researched strategies, Dive Zone (swing, days) and Tech Breakout Rider
-(trend, weeks to months), and how they combine.
+"""The Strategy Playbook: SharkFin's two researched strategies, Dive Zone (swing, days) and Three Generals & Troops
+(the biggest tech stocks, held for months), and how they combine.
 
 Both are replayed on point-in-time data: the stocks that were actually in the S&P 500 on each date, 0.1% cost per
-side. Breakout Rider trades the tech and communication stocks that were members at the time, including ones that
-have since left. Their daily returns since 2006 ship with the app (``research_data/growth_returns.csv``), so the
-page needs no download. Settings were picked on 2006 - Oct 2021; Oct 13 2021 - Dec 18 2026 is the out-of-sample
-grade. Sharpe ratios are after T-bills.
+side. Three Generals picks its tech stocks from price behaviour as of each date, including ones that have since
+left. Their daily returns since 2006 ship with the app (``research_data/growth_returns.csv``), so the page needs no
+download. Dive Zone's settings were picked on 2006 - Oct 2021, so Oct 13 2021 - Dec 18 2026 is its out-of-sample
+grade. Three Generals came from a Dec 2026 search that saw those years, so its numbers there are a backtest, not a
+clean grade. Sharpe ratios are after T-bills. (Tech Breakout Rider, the strategy it replaced, stays in the research
+code and in the returns file as ``tech_breakout_rider``.)
 """
 
 from __future__ import annotations
@@ -21,26 +23,29 @@ DATA = Path(__file__).with_name("research_data") / "growth_returns.csv"
 PICK = ("2006-01-03", "2021-10-12")
 GRADE = ("2021-10-13", "2026-12-18")
 
-LD, BR = "Dive Zone", "Tech Breakout Rider"
+LD, BR = "Dive Zone", "Three Generals"
 EW = "Equal-weight S&P 500 (RSP)"
-COLUMNS = {LD: "dive_zone", BR: "tech_breakout_rider", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq", EW: "rsp"}
-WEIGHTS = {LD: 0.7, BR: 0.3}
-COLORS = {LD: "#2dd4a3", BR: "#4ea8ff", "Both (70 / 30)": "#f5a524", "S&P 500 (SPY)": "#8b95a7",
+COLUMNS = {LD: "dive_zone", BR: "three_generals", "S&P 500 (SPY)": "spy", "Nasdaq-100 (QQQ)": "qqq", EW: "rsp"}
+MIX = "Both (60 / 40)"
+WEIGHTS = {LD: 0.6, BR: 0.4}  # the best Sharpe on 2006-21 (best_weights)
+COLORS = {LD: "#2dd4a3", BR: "#4ea8ff", MIX: "#f5a524", "S&P 500 (SPY)": "#8b95a7",
           "Nasdaq-100 (QQQ)": "#5f6b7d", "Equal-weight S&P 500 (RSP)": "#a58bd6"}
 
-# Graded on Oct 13 2021 - Dec 18 2026 (out of sample; trade stats from the backtests' own trade lists). Re-run
-# Dec 22 2026 with earnings misses to Dec 18 and Breakout Rider on the tech stocks that were members at the time.
+# Oct 13 2021 - Dec 18 2026 (trade stats from the backtests' own trade lists). Dive Zone: out of sample, re-run Dec 22
+# 2026 with earnings misses to Dec 18. Three Generals: research/tech_swing_lab.py, Dec 27 2026.
 FACTS = {
     LD: {"return": 0.280, "sharpe": 1.20, "worst": -0.212, "win": 0.64, "edge": 0.014, "avg_win": 0.053,
          "avg_loss": -0.055, "payoff": 0.97, "pf": 1.72, "trades_yr": 97, "hold": "5 days", "y2022": -0.055,
          "nov2026": -0.187, "older": "14.1% a year in 2006-12, worst drop 16%, while SPY lost half in 2008",
          "stress": "19.4% a year, Sharpe 0.83, with fills 0.25% worse on every buy and sell"},
-    BR: {"return": 0.249, "sharpe": 0.85, "worst": -0.318, "win": 0.49, "edge": 0.101, "avg_win": 0.334,
-         "avg_loss": -0.126, "payoff": 2.6, "pf": 2.58, "trades_yr": 30, "hold": "about 3 months", "y2022": -0.264,
-         "nov2026": -0.161, "older": "6.5% a year in 2006-12"},
+    # Backtest, not a clean grade: the Dec 2026 search that found it (211 variants) saw these years. Trade stats are
+    # per holding (bought and sold at the open), from its 18 holdings that started in the window.
+    BR: {"return": 0.303, "sharpe": 1.06, "worst": -0.258, "win": 0.67, "edge": 0.265, "avg_win": 0.456,
+         "avg_loss": -0.116, "payoff": 3.9, "pf": 7.9, "trades_yr": 3.5, "hold": "about 6 months", "y2022": -0.189,
+         "nov2026": -0.082, "older": "13.3% a year in 2006-12", "no_nvda": 0.19, "variants": 211},
     "S&P 500 (SPY)": {"return": 0.120, "sharpe": 0.53, "worst": -0.245, "y2022": -0.182, "nov2026": -0.055},
     "Nasdaq-100 (QQQ)": {"return": 0.139, "sharpe": 0.51, "worst": -0.351, "y2022": -0.326, "nov2026": -0.121},
-    "Both (70 / 30)": {"return": 0.280, "sharpe": 1.22, "worst": -0.195, "y2022": -0.119},
+    MIX: {"return": 0.299, "sharpe": 1.33, "worst": -0.161, "y2022": -0.106},
 }
 
 
@@ -104,13 +109,13 @@ def drawdowns(series: dict, start=GRADE[0], end=None) -> pd.DataFrame:
 
 def split(amount: float, weights: dict = WEIGHTS) -> dict:
     """How ``amount`` divides across the strategies, and the size of one position in each."""
-    from . import breakout_rider, leader_dip
+    from . import leader_dip, three_generals
 
     tot = sum(weights.values()) or 1.0
     out = {}
     for k, w in weights.items():
         sl = amount * w / tot
-        per = {LD: sl / leader_dip.SLOTS, BR: sl / breakout_rider.SLOTS}.get(k, sl)
+        per = {LD: sl / leader_dip.SLOTS, BR: sl / three_generals.N}.get(k, sl)
         out[k] = {"weight": w / tot, "sleeve": sl, "position": per}
     return out
 

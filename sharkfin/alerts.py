@@ -6,7 +6,8 @@ Run by the daily GitHub Action (.github/workflows/daily-alerts.yml) on weekdays 
     python -m sharkfin.alerts --dry-run  # print instead of sending
 
 What it sends:
-* to NTFY_TOPIC (yours, optional): today's Dive Zone and Tech Breakout Rider buy signals.
+* to NTFY_TOPIC (yours, optional): today's Dive Zone buy signals, and Three Generals' holdings on its month-end
+  check days.
 * to every signed-in user who turned on alerts (their own topic, saved in Supabase): the same signals if they want
   them, exit signals on stocks they hold, and their portfolio threat level when it rises a level or sits at HIGH.
 
@@ -57,36 +58,43 @@ def send(topic: str, title: str, body: str, priority: str = "default", tags: str
 
 
 def todays_signals() -> dict:
-    """{"dive": [tickers], "breakout": [tickers], "dive_table": df, "breakout_table": df} at the last close."""
+    """{"dive": [tickers], "dive_table": df, "generals": live.generals_today()} at the last close."""
     from . import live
 
-    ld, br = live.leader_dip_today(), live.breakout_today()
-    out = {"dive_table": ld, "breakout_table": br}
+    ld = live.leader_dip_today()
+    out = {"dive_table": ld, "generals": live.generals_today()}
     out["dive"] = sorted(ld.index[ld["Signal"].astype(bool)]) if len(ld) else []
-    out["breakout"] = sorted(br.index[br["Signal"].astype(bool)]) if len(br) else []
     return out
+
+
+def generals_line(tg: dict | None) -> str | None:
+    """Three Generals' new holdings, only on its month-end check day (the close it decides at)."""
+    if not tg or tg.get("decided") is None or tg.get("decided") != tg.get("asof"):
+        return None
+    if tg.get("on"):
+        return "Three Generals for next month: hold " + ", ".join(tg.get("generals", [])) + " in equal parts (buy at the open)"
+    return "Three Generals: switch off (under half of tech stocks above their 200-day), hold T-bills"
 
 
 def signal_lines(sig: dict) -> list[str]:
     lines = []
     if sig.get("dive"):
         lines.append("Dive Zone buys: " + ", ".join(sig["dive"]))
-    if sig.get("breakout"):
-        lines.append("Breakout Rider buys: " + ", ".join(sig["breakout"]))
+    tg = generals_line(sig.get("generals"))
+    if tg:
+        lines.append(tg)
     return lines
 
 
 def holding_exits(symbols: list[str], sig: dict) -> list[str]:
-    """Exit readings on held stocks: Dive Zone's sell rule (RSI(2) above 70 or a close under the 200-day) and
-    Breakout Rider's (the stock's 21-day EMA under its 50-day). They matter only if you bought it as that kind of trade."""
+    """Exit readings on held stocks: Dive Zone's sell rule (RSI(2) above 70 or a close under the 200-day). It matters
+    only if you bought it as that kind of trade."""
     out = []
-    ld, br = sig.get("dive_table", pd.DataFrame()), sig.get("breakout_table", pd.DataFrame())
+    ld = sig.get("dive_table", pd.DataFrame())
     for s in symbols:
         why = []
         if len(ld) and s in ld.index and bool(ld.at[s, "Sell signal"]):
             why.append("Dive Zone exit")
-        if len(br) and s in br.index and "Trend intact" in br and not bool(br.at[s, "Trend intact"]):
-            why.append("Breakout trend broke")
         if why:
             out.append(f"{s} ({', '.join(why)})")
     return out
@@ -176,7 +184,7 @@ def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None, 
         line, urgent = threat_line(th, last_level)
         if line:
             lines.append(line)
-    n_sig = len(sig.get("dive", [])) + len(sig.get("breakout", []))
+    n_sig = len(sig.get("dive", []))
     title = "SharkFin after the close" + (f": {n_sig} signal{'s' if n_sig != 1 else ''}" if st_["signals"] and n_sig else "")
     return title, "\n".join(lines), ("high" if urgent else "default"), level
 
@@ -213,7 +221,7 @@ def run(dry: bool = False) -> int:
     sent = 0
     owner = os.environ.get("NTFY_TOPIC", "")
     if owner:
-        body = "\n".join(signal_lines(sig)) or "No new Dive Zone or Breakout Rider signals today."
+        body = "\n".join(signal_lines(sig)) or "No new Dive Zone signals today."
         title = "SharkFin after the close"
         print(f"[owner] {title}\n{body}\n")
         if not dry:

@@ -1,5 +1,5 @@
-"""Strategy Playbook: SharkFin's two researched strategies (Dive Zone and Tech Breakout Rider), how each works,
-today's signals and how to use them together."""
+"""Strategy Playbook: SharkFin's two researched strategies (Dive Zone and Three Generals & Troops), how each works,
+today's signals and holdings, and how to use them together."""
 
 from pathlib import Path
 
@@ -8,12 +8,12 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import breakout_rider, data, leader_dip, live, playbook as pb, ui
+from sharkfin import data, leader_dip, live, playbook as pb, three_generals as tg, ui
 from sharkfin.explain import tip
 
 ui.header("Strategy Playbook",
-          "Two researched strategies for growth investors: Dive Zone buys sharp dips in market leaders, Tech Breakout "
-          "Rider rides tech trends for months. Graded on Oct 2021 - Dec 18 2026, years the settings never saw.")
+          "Two researched strategies for growth investors: Dive Zone buys sharp dips in market leaders, Three Generals "
+          "holds the biggest tech stocks while most of tech is rising. Results for Oct 2021 - Dec 18 2026.")
 
 START = 10_000
 LD, BR = pb.LD, pb.BR
@@ -21,11 +21,12 @@ BOTH = "Using both"
 VIEWS = [LD, BR, BOTH]
 SPY, QQQ, EW = "S&P 500 (SPY)", "Nasdaq-100 (QQQ)", pb.EW
 LAB = Path(pb.__file__).with_name("research_data") / "growth_lab"
-TAGS = {LD: "Swing · about 5 days", BR: "Trend · about 3 months"}
+TAGS = {LD: "Swing · about 5 days · out of sample", BR: "Monthly · about 6 months · backtest"}
 BLURB = {
     LD: "Buys a sharp two-day selloff in one of the S&P 500's strongest stocks and sells into the bounce. Idle cash "
         "rides SPY.",
-    BR: "Buys tech leaders breaking out to a new one-month high and rides the trend until it bends.",
+    BR: "Owns the 3 most-traded tech stocks while at least half of all tech stocks are above their 200-day average. "
+        "Checked once a month.",
 }
 
 
@@ -61,14 +62,15 @@ def overview():
             f"<div class='bl'>{ui.h(BLURB[k])}</div></div>")
     st.markdown(f"<div class='sf-strats'>{''.join(cards)}</div>", unsafe_allow_html=True)
     st.caption("Oct 13 2021 to Dec 18 2026, after 0.1% costs on every buy and sell, on the stocks that were in the S&P 500 "
-               "on each date. Settings were picked on older data, so this window is out of sample.")
+               "on each date. Dive Zone's settings were picked on older data, so its window is out of sample. Three "
+               "Generals came from a Dec 2026 search that saw these years, so its numbers are a backtest: expect less.")
 
 
 def switch_strip():
     sw = live.switches()
     if not sw:
         return
-    ld_, br_ = sw.get("leader_dip"), sw.get("breakout")
+    ld_, br_ = sw.get("leader_dip"), sw.get("generals")
     bits = []
     if ld_:
         why = (f"SPY {ld_['gap']:+.1%} vs its 200-day" if ld_.get("gap") is not None and np.isfinite(ld_["gap"]) else "")
@@ -77,8 +79,12 @@ def switch_strip():
         bits.append(ui.pill(f"Dive Zone switch {'on' if ld_['on'] else 'off'}", "pos" if ld_["on"] else "neg") +
                     f"<span class='sf-muted'>{ui.h(why)} · idle cash in {ld_.get('idle') or 'T-bills'}</span>")
     if br_:
-        bits.append(ui.pill(f"Tech switch {'on' if br_['on'] else 'off'}", "pos" if br_["on"] else "neg") +
-                    f"<span class='sf-muted'>QQQ 21-day EMA {br_['gap']:+.1%} vs its 50-day</span>")
+        now_ = br_.get("breadth_now")
+        bits.append(ui.pill(f"Troops switch {'on' if br_['on'] else 'off'}", "pos" if br_["on"] else "neg") +
+                    f"<span class='sf-muted'>{br_['breadth']:.0%} of tech stocks above their 200-day at the "
+                    f"{pd.Timestamp(br_['decided']):%b %d} check"
+                    + (f", {now_:.0%} today" if now_ is not None and np.isfinite(now_) else "") +
+                    f" (needs {tg.BREADTH_MIN:.0%})</span>")
     st.markdown(f"<div class='sf-card'>{'<br>'.join(bits)}</div>", unsafe_allow_html=True)
 
 
@@ -173,9 +179,6 @@ SURVIVOR_NOTE = ("Stocks are only ranked and traded on days they were in the S&P
                  "most takeovers and failures stay in; some that left before 2016 have no prices anywhere free, so a "
                  "little survivorship bias remains in the 20-year test.")
 YEARS = {"10y": 10, "20y": 20}
-TECH_SURVIVOR_NOTE = ("Stocks are only traded on days they were in the S&P 500. This live test uses today's tech list, "
-                      "so tech names that have since left the index are missing and the result runs high; the research "
-                      "numbers above include the ones free data still has prices for.")
 
 
 # ---- Dive Zone ----------------------------------------------------------------
@@ -281,128 +284,77 @@ def ld_signals(now: pd.DataFrame):
                    f"{', '.join(now.index[now['Recent miss'].astype(bool)][:12])}.")
 
 
-# ---- Tech Breakout Rider ----------------------------------------------------
-@data.ttl_cache(12 * 3600, disk=True)
-def br_backtest(years: str, slots: int, cost_bps: float) -> dict:
-    n = YEARS[years]
-    period = data.yahoo_period(n)
-    ohlcv = data.last_years(data.download_ohlcv(tuple(breakout_rider.tech_universe(data.sp500_table())), period=period), n)
-    if "Close" not in ohlcv or ohlcv["Close"].shape[1] < 10:
-        raise ValueError("Couldn't download prices for the tech stocks right now.")
-    m = live.market_inputs(period)
-    if not len(m["qqq"]):
-        raise ValueError("Couldn't download QQQ, which the tech switch needs.")
-    members = data.sp500_members(ohlcv["Close"].index, ohlcv["Close"].columns)
-    members[[c for c in breakout_rider.TECH_EXTRA if c in members]] = True  # AMZN and TSLA are always in its universe
-    return breakout_rider.walk_forward(ohlcv, m["qqq"], data.tbill_yields(period), slots, cost_bps,
-                                       market_close=m["spy"] if len(m["spy"]) else None, members=members)
-
-
-def breakout_view():
+# ---- Three Generals & Troops -------------------------------------------------
+def generals_view():
     f = pb.FACTS[BR]
     kpis(BR, "pb_br")
+    st.caption(f"These numbers are a backtest, not an out-of-sample grade: the Dec 2026 search that found this rule "
+               f"({f['variants']} versions tried) could see these years. It held Nvidia for 40 of the last 62 months; "
+               f"without Nvidia it made {f['no_nvda']:.0%} a year. Expect less going forward.")
     a, b = st.columns([1, 1])
     with a:
         steps_card("How it works", [
-            "<b>Tech leaders.</b> S&amp;P 500 tech and communication stocks plus AMZN and TSLA, in the top 30% of that "
-            "group by 6-month gain.",
-            "<b>The breakout.</b> A close above the highest high of the previous 20 days, on an up day, with ADX(14) "
-            "above 20 (a real trend).",
-            "<b>Tech switch.</b> New trades only while QQQ's 21-day EMA is above its 50-day EMA.",
-            "<b>Buy on a small pullback.</b> A limit order half an ATR under the signal close, next day only.",
-            "<b>Ride it.</b> Hold until the stock's 21-day EMA closes under its 50-day, then sell at the next open (or "
-            "after 90 trading days). Up to 10 positions; cash earns T-bill interest.",
+            "<b>Tech, as of each date.</b> An S&amp;P 500 stock counts as tech when its moves tracked a tech ETF (XLK, "
+            "SMH, IGV or FDN) more closely than any other sector over the past year. No list of today's names.",
+            f"<b>The generals.</b> At each month-end close, the {tg.N} tech stocks with the most dollars traded over the "
+            f"past 3 months (one per company), equal weight. A held stock stays while it ranks in the top {tg.KEEP}.",
+            f"<b>The troops.</b> Own the generals only while at least {tg.BREADTH_MIN:.0%} of all tech stocks closed "
+            "above their 200-day average that month-end. Otherwise hold T-bills.",
+            "<b>Trade at the next open</b>, once a month at most. Most months nothing changes.",
         ])
     with b:
         text_card("Why it works",
-                  "Trend following. Tech leaders breaking out tend to keep running for months, because the earnings "
-                  "revisions and fund flows behind them don't stop overnight. It is wrong half the time, but losers "
-                  f"are cut at about {f['avg_loss']:.0%} while winners average {f['avg_win']:+.0%}: a "
-                  f"{f['payoff']:.1f}-to-1 payoff, which is where the return comes from.", "buy")
+                  "Tech is winner-take-most: network effects and scale keep the profits with the leaders, and a "
+                  "handful of giant stocks created most of the market's wealth (Bessembinder, 2018). The money "
+                  "traded in a stock shows where big investors are committed right now, without guessing at winners. "
+                  "The troops check is the safety: a rally led only by the giants while most tech stocks fall "
+                  "is fragile, so it steps aside.", "buy")
         text_card("The risks",
-                  f"It leans on a few big winners a year. It lost {abs(f['y2022']):.0%} in 2022, its worst drop was "
-                  f"{abs(f['worst']):.0%}, and on older data it was ordinary: 14.6% a year in 2006-21 (QQQ 15.8%), "
-                  f"{f['older']}. "
-                  "<b>Keep it the smaller part of the money</b>, and let winners run: cutting them early removes the "
-                  "edge.", "sell")
+                  f"Three stocks is concentrated. It lost {abs(f['y2022']):.0%} in 2022 and {abs(f['nov2026']):.0%} in "
+                  f"the Nov 2026 chip selloff, and its worst drop was {abs(f['worst']):.0%}. It leans on Nvidia "
+                  f"({f['no_nvda']:.0%} a year without it). The check day matters: shifting it by a week moved the "
+                  "last year's return a lot. On older data: 19.3% a year in 2006-21, "
+                  f"{f['older']}. In a partial dot-com test it fell 38% in 2000-02 (QQQ fell 75%).", "sell")
     research_charts([BR, QQQ, SPY], "br")
 
-    st.subheader("Today's signals", help="Every tech stock checked against the rules at the last close.")
-    if ui.result_button("Scan tech stocks now", "pb_br_scan", live.breakout_today, type="primary"):
-        with st.spinner("Downloading tech stocks and checking for breakouts…"):
-            now = live.breakout_today()
-        if now.empty:
+    st.subheader("Today's holdings", help="The generals picked at the last month-end close, and today's troops reading.")
+    if ui.result_button("Check tech stocks now", "pb_br_scan", live.generals_today, type="primary"):
+        with st.spinner("Downloading tech stocks and reading the troops…"):
+            now = live.generals_today()
+        if not now:
             st.warning("Couldn't download the tech stocks right now. Try again shortly.")
         else:
-            br_signals(now)
+            generals_card(now)
     else:
-        st.caption("Downloads two years of prices for about 100 tech stocks.")
-
-    with st.expander("Walk-forward test on tech stocks"):
-        q = st.columns(3)
-        years = q[0].segmented_control("History", list(YEARS), default="10y", key="pb_br_years", persist_state="session") or "10y"
-        slots = q[1].slider("Slots", 3, 20, breakout_rider.SLOTS, key="pb_br_slots", persist_state="session")
-        cost = q[2].number_input("Cost per side (bps)", 0.0, 50.0, breakout_rider.COST_BPS, 1.0, key="pb_br_cost", persist_state="session")
-        br_args = (years, int(slots), float(cost))
-        if ui.result_button("Run the walk-forward test", "pb_br_run", br_backtest, *br_args):
-            try:
-                with st.spinner("Picking settings year by year and trading each next year…"):
-                    res = br_backtest(*br_args)
-            except ValueError as e:
-                st.warning(str(e))
-                return
-            backtest_summary(res["stats"], res["qqq_stats"], "QQQ", "pb_brbt")
-            eq = res["equity"] * START
-            fig = go.Figure([go.Scatter(x=eq.index, y=eq, name=BR, line=dict(color=ui.BLUE, width=2)),
-                             go.Scatter(x=eq.index, y=res["qqq_equity"] * START, name="QQQ", line=dict(color=ui.MUTED, width=1.4))])
-            fig.update_layout(title=f"What ${START:,} became", yaxis_type="log", yaxis_tickprefix="$", hovermode="x unified")
-            ui.plotly(fig, 340, key="pb_br_eq")
-            tr = res["trades"]
-            done = tr[tr["Why it sold"] != "Open"] if len(tr) else tr
-            if len(done):
-                top = done.groupby("Symbol")["Return"].sum().sort_values(ascending=False)
-                st.caption(f"Biggest contributors: {', '.join(f'{s} ({v:+.0%})' for s, v in top.head(5).items())}. "
-                           "A trend system's results always hinge on a handful of names.")
-            trades_table(tr, "pb_br_tr")
-            ui.walk_forward_table(res, "pb_br_wf", TECH_SURVIVOR_NOTE)
+        st.caption("Downloads two years of prices for the S&P 500 and the sector ETFs.")
 
 
-def br_signals(now: pd.DataFrame):
-    gate = now.attrs.get("gate_on")
-    if gate is False:
-        st.warning("The tech switch is **off** (QQQ's 21-day EMA is under its 50-day), so no new trades.")
-    sig = now[now["Signal"]].sort_values("1-month gain", ascending=False)
+def generals_card(now: dict):
     names = data.sp500_table().set_index("Symbol")
-    nm = names[["Name"]] if "Name" in names else pd.DataFrame(index=now.index)
-    cfg = {"Price": st.column_config.NumberColumn("Close", format="$%.2f"),
-           "Limit": st.column_config.NumberColumn("Limit buy (next session)", format="$%.2f",
-                                                  help="Signal close minus half an ATR, good for the next session only."),
-           "20-day high": st.column_config.NumberColumn("Prior 20-day high", format="$%.2f"),
-           "ADX": st.column_config.NumberColumn(format="%.0f"),
-           "1-month gain": st.column_config.NumberColumn(format="percent"),
-           "6-month gain": st.column_config.NumberColumn(format="percent"),
-           "vs 20-day high": st.column_config.NumberColumn(format="percent"),
-           "Strength": st.column_config.ProgressColumn("Strength vs tech", min_value=0, max_value=1, format="percent")}
-    if sig.empty:
-        st.info("No tech stock broke out under every rule at the last close. Expect about one new signal a week on average, "
-                "in bursts when tech is running.")
+    nm = names["Name"] if "Name" in names else pd.Series(dtype=str)
+    held = ", ".join(f"<b>{s}</b> ({nm.get(s, s)})" for s in now["generals"])
+    decided = pd.Timestamp(now["decided"])
+    if now["on"]:
+        text_card(f"Hold since the {decided:%b %d} check", f"{held}, in equal parts.", "buy")
     else:
-        show = sig.join(nm, how="left")
-        st.dataframe(show[[c for c in ("Name", "Price", "Limit", "20-day high", "ADX", "1-month gain", "6-month gain",
-                                       "Strength") if c in show]], width="stretch", key="pb_br_sig", column_config=cfg)
-        st.caption(f"{len(sig)} signal{'s' if len(sig) != 1 else ''}, biggest 1-month gainers first (the order the system "
-                   "fills its 10 slots).")
-    near = now[~now["Signal"] & (now["Strength"] >= breakout_rider.STRENGTH_MIN) & (now["vs 20-day high"] > -0.03)
-               & now["Trend intact"]].sort_values("vs 20-day high", ascending=False)
-    if len(near):
-        with st.expander(f"Near a breakout ({len(near)}): tech leaders within 3% of their 20-day high"):
-            show = near.join(nm, how="left")
-            st.dataframe(show[[c for c in ("Name", "Price", "20-day high", "vs 20-day high", "ADX", "Strength") if c in show]],
-                         width="stretch", key="pb_br_near", column_config=cfg)
-    broken = now[~now["Trend intact"] & (now["Strength"] >= breakout_rider.STRENGTH_MIN)]
-    if len(broken):
-        st.caption(f"Trend exits (21-day EMA under the 50-day) among tech leaders: {', '.join(broken.index[:15])}. "
-                   "If you hold one of these from a Breakout Rider signal, it sells at the next open.")
+        text_card(f"In T-bills since the {decided:%b %d} check",
+                  f"Only {now['breadth_then']:.0%} of tech stocks were above their 200-day (needs "
+                  f"{tg.BREADTH_MIN:.0%}), so the generals ({held}) are not held.", "sell")
+    bn = now.get("breadth_now")
+    if bn is not None and np.isfinite(bn):
+        flip = (now["on_now"] is not None) and (now["on_now"] != now["on"])
+        st.caption(f"Today {bn:.0%} of {now['tech_count']} tech stocks are above their 200-day. "
+                   + ("If that holds to the month-end close, the switch flips at the next check."
+                      if flip else "Nothing changes until the month-end check."))
+    board = now["board"].join(nm.rename("Name"), how="left")
+    board["Dollar volume"] = board["Dollar volume"] / 1e9
+    board = board.rename(columns={"Held": "General"})
+    st.dataframe(board[[c for c in ("Name", "Dollar volume", "Price", "Above 200-day", "General") if c in board]],
+                 width="stretch", key="pb_br_board", column_config={
+                     "Dollar volume": st.column_config.NumberColumn("Traded a day, 3 months ($B)", format="$%.1fB"),
+                     "Price": st.column_config.NumberColumn("Close", format="$%.2f")})
+    st.caption("The biggest tech stocks by money traded a day over the past 3 months. The top "
+               f"{tg.N} are the generals; a held one stays until it drops out of the top {tg.KEEP}.")
 
 
 # Dec 2026 test, same rules and costs; buys and sells only count on the review day. Trades per year in brackets.
@@ -410,35 +362,33 @@ PASSIVE = pd.DataFrame([
     {"Strategy": "Dive Zone, daily (now, 71 trades a year)", "2006-21 a year": 0.172, "2021-26 a year": 0.282, "Worst drop 2021-26": -0.21},
     {"Strategy": "Dive Zone, weekly (22)", "2006-21 a year": 0.101, "2021-26 a year": 0.098, "Worst drop 2021-26": -0.20},
     {"Strategy": "Dive Zone, monthly (6)", "2006-21 a year": 0.096, "2021-26 a year": 0.086, "Worst drop 2021-26": -0.19},
-    {"Strategy": "Breakout Rider, daily (now, 29)", "2006-21 a year": 0.148, "2021-26 a year": 0.279, "Worst drop 2021-26": -0.31},
-    {"Strategy": "Breakout Rider, weekly (18)", "2006-21 a year": 0.102, "2021-26 a year": 0.194, "Worst drop 2021-26": -0.34},
-    {"Strategy": "Breakout Rider, monthly (5)", "2006-21 a year": 0.028, "2021-26 a year": 0.086, "Worst drop 2021-26": -0.19},
     {"Strategy": "S&P 500 (SPY), for comparison", "2006-21 a year": np.nan, "2021-26 a year": 0.120, "Worst drop 2021-26": -0.245},
 ])
 
 
 # ---- Using both -------------------------------------------------------------
 def both_view():
-    f = pb.FACTS["Both (70 / 30)"]
+    f = pb.FACTS[pb.MIX]
+    wl = round(pb.WEIGHTS[LD] * 100)
+    corr = pb.correlations(d, names=(LD, BR)).iloc[0, 1]
     a, b = st.columns([3, 2])
     with a:
-        text_card("70% Dive Zone, 30% Tech Breakout Rider",
+        text_card(f"{wl}% Dive Zone, {100 - wl}% Three Generals",
                   f"Since Oct 2021 this mix made <b>{f['return']:.1%} a year</b> with a Sharpe of "
                   f"{f['sharpe']:.2f} and a worst drop of {abs(f['worst']):.0%} ({f['y2022']:+.1%} in 2022): smoother "
-                  f"than either alone, because the two only move together about half the time (correlation 0.52). "
-                  "Every split from 0 to 100% Dive Zone was tested, counting the last 3 years double: 70-80% Dive "
-                  "Zone came out best (within a few tenths of a point of each other), so 70 / 30 keeps the larger "
-                  "tech tilt. The last 3 years alone favored 40%, but by under one point a year.", "")
+                  f"than either alone, because the two seldom move together (correlation {corr:.2f}). Every split "
+                  f"from 0 to 100% Dive Zone was tested on 2006-21, before this window: {wl} / {100 - wl} came out best. "
+                  "Three Generals' part of these numbers is a backtest that saw these years.", "")
     with b:
         steps_card("Running it", [
-            "<b>After the close:</b> scan both strategies on this page and note each signal's limit price.",
+            "<b>After the close:</b> scan Dive Zone and note each signal's limit price.",
             "<b>Before the open:</b> place the limit buys (day orders) for your free slots, strongest first; add Dive "
             "Zone's profit-target sell once a buy fills.",
-            "<b>Exits:</b> sell at the open anything whose exit fired at the close.",
-            "<b>Monthly:</b> move money between the two to get back to 70 / 30.",
+            "<b>Month-end:</b> check Three Generals and trade its changes at the next open.",
+            f"<b>Monthly:</b> move money between the two to get back to {wl} / {100 - wl}.",
         ])
-    names = ["Both (70 / 30)", LD, BR, SPY, QQQ, EW]
-    ser = {"Both (70 / 30)": pb.mix(d, pb.WEIGHTS), LD: series[LD], BR: series[BR], SPY: series[SPY], QQQ: series[QQQ],
+    names = [pb.MIX, LD, BR, SPY, QQQ, EW]
+    ser = {pb.MIX: pb.mix(d, pb.WEIGHTS), LD: series[LD], BR: series[BR], SPY: series[SPY], QQQ: series[QQQ],
            EW: series[EW]}
     g = pb.growth(ser, pb.GRADE[0])
     fig = go.Figure()
@@ -459,21 +409,22 @@ def both_view():
         st.caption("The settings stay frozen. Once a year each strategy's last 12 months is compared with its own "
                    "12-month returns before 2021: a year worse than 9 in 10 of those means re-test the rules on fresh "
                    "data, never re-tune them to fit the bad year.")
-    with st.expander("Less active: checking once a week instead of every day", icon=":material/event_repeat:"):
+    with st.expander("Less active: Dive Zone checked once a week instead of every day", icon=":material/event_repeat:"):
         st.dataframe(PASSIVE, hide_index=True, width="stretch", column_config={
             c: st.column_config.NumberColumn(format="percent") for c in ("2006-21 a year", "2021-26 a year",
                                                                           "Worst drop 2021-26")})
-        st.caption("Same rules with fixed settings (so the daily rows differ slightly from the headline numbers, which "
+        st.caption("Same rules with fixed settings (so the daily row differs slightly from the headline numbers, which "
                    "re-tune each year), but buys and sells only count at the Friday close (or the last close of the month); "
                    "profit targets and time limits still work as resting orders. Dive Zone buys short dips that "
                    "recover within days, so a weekly check misses most of them and it falls to SPY-like returns. "
-                   "Breakout Rider holds for weeks and keeps most of its edge weekly. The low-effort plan: Breakout "
-                   "Rider checked every Friday, or both run daily through limit orders placed once each evening.")
+                   "Three Generals is already a once-a-month strategy, so it needs no less-active version. The "
+                   "low-effort plan: Three Generals at each month-end, plus Dive Zone through limit orders placed "
+                   "once each evening.")
 
     c1, c2 = st.columns([3, 2])
     with c1:
         st.subheader("Try your own split", help="Re-runs the research's daily returns, rebalanced monthly.")
-        w = st.slider("Share in Dive Zone", 0, 100, 70, 5, key="pb_w_ld", persist_state="session", format="%d%%")
+        w = st.slider("Share in Dive Zone", 0, 100, round(pb.WEIGHTS[LD] * 100), 5, key="pb_w_ld", persist_state="session", format="%d%%")
         mine = pb.mix(d, {LD: w / 100, BR: 1 - w / 100})
         sm = pb.stats(mine.loc[pb.GRADE[0]:pb.GRADE[1]], d["tbill"])
         pick = pb.stats(mine.loc[pb.PICK[0]:pb.PICK[1]], d["tbill"])
@@ -494,7 +445,7 @@ def both_view():
         sp_ = pb.split(float(amount), {LD: w / 100, BR: 1 - w / 100})
         rows = [{"Strategy": k, "Share": v["weight"], "Money": v["sleeve"],
                  "Each position": v["position"] if v["sleeve"] > 0 else np.nan,
-                 "Positions": {LD: f"up to {leader_dip.SLOTS}", BR: f"up to {breakout_rider.SLOTS}"}[k]}
+                 "Positions": {LD: f"up to {leader_dip.SLOTS}", BR: f"{tg.N}"}[k]}
                 for k, v in sp_.items()]
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", key="pb_split", column_config={
             "Share": st.column_config.NumberColumn(format="percent"),
@@ -511,12 +462,12 @@ def both_view():
 if view == LD:
     dive_zone_view()
 elif view == BR:
-    breakout_view()
+    generals_view()
 else:
     both_view()
 
 st.caption("All research numbers are backtests after trading costs on the stocks that were in the S&P 500 on each date. "
-           "Settings were picked on earlier data and graded on Oct 2021 - Dec 2026; the walk-forward tests on this page "
-           "re-pick them every year. Past results don't guarantee future ones, and none of this is investment advice. "
+           "Dive Zone's settings were picked on earlier data and graded on Oct 2021 - Dec 2026, and its walk-forward test "
+           "re-picks them every year. Three Generals was found in Dec 2026 on data that included those years. Past results don't guarantee future ones, and none of this is investment advice. "
            "SharkFin never places orders.")
 ui.disclaimer()

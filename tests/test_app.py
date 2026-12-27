@@ -178,7 +178,7 @@ def test_playbook_every_view_and_scan():
     at = _page("playbook")
     _ok(at)
     labels = set()
-    for view in ("Dive Zone", "Tech Breakout Rider", "Using both"):
+    for view in ("Dive Zone", "Three Generals", "Using both"):
         at.session_state["pb_view"] = view
         at.run()
         _ok(at)
