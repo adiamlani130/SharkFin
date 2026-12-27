@@ -9,6 +9,10 @@ sample.
 
 ## Short answer
 
+**Update, round 2:** holding the top 3 instead of the top 5 ("Three Generals") makes 31%/yr on the holdout,
+with Sharpe 1.09 and a -21% worst drop (averaged over 7 check schedules). That beats Breakout Rider's
+published 28%/0.92/-31%, but leans on NVDA. See "Round 2" below.
+
 1. **The best simple rule is "Generals & Troops".** Own the 5 most-traded tech stocks, one per company, equally
    weighted, but only while at least half of all tech stocks are above their 200-day average. Otherwise sit in
    T-bills. Check once a month and trade the next morning. That is about 4 trades a year, and the median hold is
@@ -21,6 +25,44 @@ sample.
    about the same Sharpe with a smaller worst drop (-17%).
 4. **Its weak spot is right now.** It made only +3% in 2026, because the switch was out in March and missed the
    April rally. It has been in cash since Oct 30: on Dec 24 only 41% of tech stocks were above their 200-day.
+
+## Round 2 (same day): Three Generals beats Breakout Rider on return too
+
+Adi asked for something that clearly beats Breakout Rider, including its published 28%. Round 2 tried 49 more
+variants (`docs/tech_swing_lab/round2.csv`; 211 in all, counted below). The ideas were:
+
+* stronger generals (the 5 with the best 6-month gain among the top 10 or 15);
+* a volume surge, after Gervais-Kaniel-Mingelgrin's high-volume return premium;
+* a 200-day exit on each stock;
+* checking the troops weekly or daily;
+* parking the money in IEF, gold or SPY instead of T-bills when the switch is out.
+
+**What held up: hold the top 3 instead of the top 5.** This was not picked by looking at the holdout. In the
+design window the top 3 was already better than the top 5 (Sharpe 0.88 vs 0.71). In the check window they tied
+(1.21 vs 1.25).
+
+The day you check on turned out to matter by chance. The Friday-only version of the top 5 made 29% on the
+holdout, while the other weekdays made 22-24%. So the fair numbers are the average over 7 check schedules
+(month-end, mid-month, and each weekday):
+
+| Averaged over 7 check schedules | Design /yr, Sharpe | Check /yr, Sharpe | Holdout /yr | Holdout Sharpe | Holdout worst drop |
+|---|---|---|---|---|---|
+| **Three Generals & Troops** | 13%, 0.76 | 26%, 1.17 | **31%** | **1.09** | **-21%** |
+| Generals & Troops (top 5) | 11%, 0.67 | 28%, 1.28 | 24% | 0.90 | -21% |
+| Breakout Rider, app list (published style) | 9%, 0.52 | 26%, 1.21 | 28% | 0.92 | -31% |
+| Dive Zone | 16%, 1.00 | 20%, 1.24 | 28% | 1.20 | -21% |
+
+The month-end version alone: 30%/yr, Sharpe 1.06, worst drop -26%, about 2.5 trades a year. Deflated Sharpe over
+all 211 tries: 0.98.
+
+**Catches, plainly:**
+* **It is three stocks.** In the holdout it owned NVDA for 40 of 62 months, MSFT for 38 and AAPL for 34. With
+  NVDA removed from the universe, the holdout falls to 19%/yr (Sharpe 0.70), still above QQQ but below Breakout
+  Rider. The rule picked NVDA from trading volume anyone could see at the time, but one stock carries a lot of it.
+* **Timing noise is big.** The last-year return ranges from -10% to +42% depending only on the check day.
+* **The dot-com test** (partial data) gave -38% over 2000-02, then only +3%/yr in 2003-06, while QQQ made +16%/yr.
+* **Things that did not help:** parking in IEF did best before the holdout, then lost 30% in 2022 when bonds and
+  tech fell together. Stronger generals, the volume surge and the per-stock exits all did worse than plain size.
 
 ## The idea, and why it should work
 
