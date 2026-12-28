@@ -6,7 +6,7 @@ local Whisper model, if ``faster-whisper`` is installed. Text goes through ``par
 ``Command``; open-ended questions go to the AI analyst when an Anthropic key is set.
 
 Examples: "forecast NVDA for a month", "research Apple", "add 10 shares of Apple at 180", "add Tesla to my
-watchlist", "open the playbook", "read me today's market brief".
+watchlist", "open the strategy lab", "read me today's market brief".
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ PAGES = {  # spoken name -> page file
     "research": "app_pages/research.py", "valuation": "app_pages/research.py",
     "forecasts": "app_pages/predictions.py", "forecast": "app_pages/predictions.py",
     "predictions": "app_pages/predictions.py",
-    "playbook": "app_pages/playbook.py", "strategy playbook": "app_pages/playbook.py",
     "strategy lab": "app_pages/strategy_lab.py", "lab": "app_pages/strategy_lab.py",
     "speculation": "app_pages/speculation.py", "speculation radar": "app_pages/speculation.py",
     "radar": "app_pages/speculation.py",

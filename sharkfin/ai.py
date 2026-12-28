@@ -103,7 +103,7 @@ def stream_report(dossier: dict, deep: bool = False) -> Iterator[str]:
 ASK_SYSTEM = """You are SharkFin's market assistant, answering a spoken question from an investor in two to five short
 sentences of plain English suitable for reading aloud. You have no live data in this conversation: say so when the
 answer depends on today's prices, and suggest the SharkFin page that has it (Research, Forecasts, Top Performers,
-Strategy Playbook, Portfolio). Never promise returns or tell someone to buy or sell. Not investment advice."""
+Strategy Lab, Portfolio). Never promise returns or tell someone to buy or sell. Not investment advice."""
 
 
 def stream_answer(question: str) -> Iterator[str]:

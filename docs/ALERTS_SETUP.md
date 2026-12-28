@@ -21,11 +21,9 @@ The Portfolio page shows a **LOW / MEDIUM / HIGH** banner with a 0-100 score bui
 
 ## Phone alerts (free, through ntfy)
 
-A GitHub Action (`.github/workflows/daily-alerts.yml`) runs on weekdays at 21:30 UTC, after the US close. It sends:
-
-- **to you** (optional `NTFY_TOPIC`): that day's Dive Zone and Tech Breakout Rider buy signals.
-- **to each signed-in user who turned alerts on**: the same signals if they want them, exit signals on stocks they
-  hold, and their threat level when it rises a level or sits at HIGH. Quiet days send nothing.
+A GitHub Action (`.github/workflows/daily-alerts.yml`) runs on weekdays at 21:30 UTC, after the US close. It sends
+each signed-in user who turned alerts on: buy / sell readings from their own Strategy Lab rules, earnings coming up on
+what they hold, Shark list changes, and their threat level when it rises a level or sits at HIGH. Quiet days send nothing.
 
 Each run also reads Supabase, which stops a free project from pausing.
 
@@ -34,9 +32,8 @@ Each run also reads Supabase, which stops a free project from pausing.
 1. On GitHub, open the repo's **Settings → Secrets and variables → Actions → New repository secret** and add:
    - `SUPABASE_URL`: the same URL as the app's `[supabase] url`
    - `SUPABASE_KEY`: the same `sb_secret_...` key
-   - `NTFY_TOPIC` (optional): a long random name for your own signal feed, e.g. `sharkfin-k3j9x...`
 2. Open the **Actions** tab, pick **Daily alerts**, and click **Run workflow** with "dry run" ticked. The log shows
-   the day's buy signals and how many users have something to send. Because the repo is public, its Actions logs
+   how many users have something to send. Because the repo is public, its Actions logs
    are too, so users' holdings and threat details are never printed there. Run it again without the dry run to send for real.
 
 ### Each user (in the app)
