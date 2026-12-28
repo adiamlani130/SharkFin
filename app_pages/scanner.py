@@ -211,8 +211,7 @@ with tabs[2]:
             "<div class='sf-card'><div class='row'><b>It avoids disasters; it doesn't beat the market.</b> Replayed on "
             "S&amp;P 500 members since 2010: 6-8% of the list's picks lost a fifth or more within a year, against "
             "10-14% of all stocks. As a portfolio it made about 6% a year in 2021-26 while SPY made 11%, and no ranking "
-            "we tested picked next year's winners. Use it to choose long-term holdings; use the Strategy Playbook for an "
-            "edge.</div></div>", unsafe_allow_html=True)
+            "we tested picked next year's winners. Use it to choose long-term holdings, not to beat the market.</div></div>", unsafe_allow_html=True)
         perf = tracking.performance()
         st.markdown("**Live record**")
         if perf.empty:

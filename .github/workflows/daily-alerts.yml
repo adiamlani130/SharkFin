@@ -1,7 +1,6 @@
 # Weekday phone alerts after the US close (see sharkfin/alerts.py and docs/ALERTS_SETUP.md).
 # Repository secrets used (Settings -> Secrets and variables -> Actions):
 #   SUPABASE_URL, SUPABASE_KEY  - per-user alerts (same values as the app's [supabase] secrets)
-#   NTFY_TOPIC                  - optional: your own topic for the day's buy signals
 name: Daily alerts
 
 on:
@@ -35,5 +34,4 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python -m sharkfin.alerts ${{ inputs.dry_run && '--dry-run' || '' }}
