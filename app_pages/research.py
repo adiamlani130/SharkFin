@@ -1,13 +1,13 @@
 """Single-stock research for a long-term or growth investor: overview, a 12-month price target with an ideal entry
-range, financials, analysts & news, AI note."""
+range, financials, analysts & news, what option prices imply (odds and the volatility surface), AI note."""
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import (ai, catalysts, data, factors, jumps, leader_dip, levels, live, ratings, risk, sentiment, targets,
-                      ui, valuation)
+from sharkfin import (ai, catalysts, data, factors, implied_ui, jumps, leader_dip, levels, live, ratings, risk, sentiment,
+                      targets, ui, valuation)
 from sharkfin import indicators as ind
 from sharkfin.explain import tip
 
@@ -23,8 +23,8 @@ def shock_profile(sym: str, close: pd.Series):
 
 ui.header("Research",
           "One stock, for a long-term or growth investor: the chart and key stats, how it compares with its peers, "
-          "the analysts' 12-month target with an ideal range to buy in, how healthy the business is, and what analysts "
-          "and the news say.")
+          "the analysts' 12-month target with an ideal range to buy in, how healthy the business is, what analysts "
+          "and the news say, and what its option prices imply about where it could end up.")
 
 top = st.columns([4, 1.4], vertical_alignment="bottom")
 with top[0]:
@@ -232,10 +232,11 @@ if is_financial:  # cash-flow and margin ratios aren't meaningful for banks and 
         qm[k] = np.nan
 r_all = hist["Close"].pct_change().dropna()
 
-tab_names = ["Overview", "Target & entry", "Financials", "Analysts & news"]
+tab_names = ["Overview", "Target & entry", "Financials", "Analysts & news", "Options odds"]
 if ai.available():
     tab_names.append("AI note")
-tabs = st.tabs(tab_names)
+# on_change="rerun" lets the Options odds tab skip its option-chain download until someone opens it.
+tabs = st.tabs(tab_names, key="rs_tabs", on_change="rerun")
 
 # ---------------------------------------------------------------------------
 # Overview
@@ -622,8 +623,16 @@ with glance:
 # ---------------------------------------------------------------------------
 # AI analyst
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Options odds: what option prices imply, the IV surface, and the SPY / QQQ fear map
+# ---------------------------------------------------------------------------
+with tabs[4]:
+    if getattr(tabs[4], "open", True):
+        implied_ui.render_odds(sym, price, rf)
+        implied_ui.render_fear_map()
+
 if ai.available():
-    with tabs[4]:
+    with tabs[5]:
         st.markdown("Claude reads everything SharkFin computed for this stock (valuation, quality, analyst data, "
                     "news and the price data) and writes a structured research note.")
         notes = st.session_state.setdefault("_ai_notes", {})  # one note per stock for this visit: each costs a call
