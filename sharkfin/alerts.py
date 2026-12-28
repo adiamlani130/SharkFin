@@ -5,10 +5,9 @@ Run by the daily GitHub Action (.github/workflows/daily-alerts.yml) on weekdays 
     python -m sharkfin.alerts            # send
     python -m sharkfin.alerts --dry-run  # print instead of sending
 
-What it sends:
-* to NTFY_TOPIC (yours, optional): today's Dive Zone and Tech Breakout Rider buy signals.
-* to every signed-in user who turned on alerts (their own topic, saved in Supabase): the same signals if they want
-  them, exit signals on stocks they hold, and their portfolio threat level when it rises a level or sits at HIGH.
+What it sends to every signed-in user who turned on alerts (their own topic, saved in Supabase): buy / sell readings
+from their own Strategy Lab rules, earnings coming up on what they hold, Shark list changes, and their portfolio threat
+level when it rises a level or sits at HIGH.
 
 Each run also reads Supabase, which keeps a free project from pausing for inactivity.
 An ntfy topic works like a password: anyone who knows the name can read it, so topics are long and random.
@@ -28,8 +27,7 @@ from . import data, store, threat
 
 NTFY = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 ORDER = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
-DEFAULTS = {"topic": "", "signals": True, "holdings": True, "threat": True, "mine": True, "earnings": True,
-            "shark": True}
+DEFAULTS = {"topic": "", "threat": True, "mine": True, "earnings": True, "shark": True}
 
 
 def new_topic() -> str:
@@ -54,42 +52,6 @@ def send(topic: str, title: str, body: str, priority: str = "default", tags: str
 # ---------------------------------------------------------------------------
 # What to say
 # ---------------------------------------------------------------------------
-
-
-def todays_signals() -> dict:
-    """{"dive": [tickers], "breakout": [tickers], "dive_table": df, "breakout_table": df} at the last close."""
-    from . import live
-
-    ld, br = live.leader_dip_today(), live.breakout_today()
-    out = {"dive_table": ld, "breakout_table": br}
-    out["dive"] = sorted(ld.index[ld["Signal"].astype(bool)]) if len(ld) else []
-    out["breakout"] = sorted(br.index[br["Signal"].astype(bool)]) if len(br) else []
-    return out
-
-
-def signal_lines(sig: dict) -> list[str]:
-    lines = []
-    if sig.get("dive"):
-        lines.append("Dive Zone buys: " + ", ".join(sig["dive"]))
-    if sig.get("breakout"):
-        lines.append("Breakout Rider buys: " + ", ".join(sig["breakout"]))
-    return lines
-
-
-def holding_exits(symbols: list[str], sig: dict) -> list[str]:
-    """Exit readings on held stocks: Dive Zone's sell rule (RSI(2) above 70 or a close under the 200-day) and
-    Breakout Rider's (the stock's 21-day EMA under its 50-day). They matter only if you bought it as that kind of trade."""
-    out = []
-    ld, br = sig.get("dive_table", pd.DataFrame()), sig.get("breakout_table", pd.DataFrame())
-    for s in symbols:
-        why = []
-        if len(ld) and s in ld.index and bool(ld.at[s, "Sell signal"]):
-            why.append("Dive Zone exit")
-        if len(br) and s in br.index and "Trend intact" in br and not bool(br.at[s, "Trend intact"]):
-            why.append("Breakout trend broke")
-        if why:
-            out.append(f"{s} ({', '.join(why)})")
-    return out
 
 
 def portfolio_threat(rows: list[dict]) -> threat.Threat | None:
@@ -150,13 +112,11 @@ def strategy_lines(strategy: dict | None, symbols: list[str]) -> list[str]:
     return out
 
 
-def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None, watchlist: list | None = None,
+def compose(settings: dict, portfolio: list, last_level: str | None, watchlist: list | None = None,
             strategy: dict | None = None, shark_change: str | None = None) -> tuple[str, str, str, str | None]:
     """(title, body, priority, new_level) for one user; body is "" when there's nothing worth a ping."""
     st_ = {**DEFAULTS, **(settings or {})}
     lines, urgent, level = [], False, None
-    if st_["signals"]:
-        lines += signal_lines(sig)
     held = sorted({str(r.get("symbol", "")).upper() for r in portfolio if isinstance(r, dict) and r.get("symbol")})
     if st_["mine"]:
         lines += strategy_lines(strategy, list(dict.fromkeys(held + [str(w).upper() for w in watchlist or []])))
@@ -166,19 +126,13 @@ def compose(settings: dict, portfolio: list, sig: dict, last_level: str | None, 
             lines.append("Reporting earnings soon: " + ", ".join(rep))
     if st_["shark"] and shark_change:
         lines.append(shark_change)
-    if st_["holdings"] and held:
-        ex = holding_exits(held, sig)
-        if ex:
-            lines.append("Exit signals on your holdings: " + "; ".join(ex))
     if st_["threat"] and held:
         th = portfolio_threat(portfolio)
         level = th.level if th else None
         line, urgent = threat_line(th, last_level)
         if line:
             lines.append(line)
-    n_sig = len(sig.get("dive", [])) + len(sig.get("breakout", []))
-    title = "SharkFin after the close" + (f": {n_sig} signal{'s' if n_sig != 1 else ''}" if st_["signals"] and n_sig else "")
-    return title, "\n".join(lines), ("high" if urgent else "default"), level
+    return "SharkFin after the close", "\n".join(lines), ("high" if urgent else "default"), level
 
 
 # ---------------------------------------------------------------------------
@@ -209,16 +163,7 @@ def shark_line(seen_month: str | None) -> str | None:
 
 
 def run(dry: bool = False) -> int:
-    sig = todays_signals()
     sent = 0
-    owner = os.environ.get("NTFY_TOPIC", "")
-    if owner:
-        body = "\n".join(signal_lines(sig)) or "No new Dive Zone or Breakout Rider signals today."
-        title = "SharkFin after the close"
-        print(f"[owner] {title}\n{body}\n")
-        if not dry:
-            sent += send(owner, title, body)
-
     if store.supabase_config():
         settings = store.cloud_all("alerts")  # also keeps the free Supabase project awake
         states = store.cloud_all("alert_state") if settings else {}
@@ -235,7 +180,7 @@ def run(dry: bool = False) -> int:
                 from . import mystrategy
 
                 shark = shark_line(state.get("shark_month"))
-                title, body, prio, level = compose(s, portfolio, sig, last, store.load("watchlist", who),
+                title, body, prio, level = compose(s, portfolio, last, store.load("watchlist", who),
                                                    mystrategy.saved(store.load(mystrategy.LIST, who)), shark)
             except Exception as e:  # one user's bad data never stops the rest
                 print(f"A user was skipped ({e.__class__.__name__}).")

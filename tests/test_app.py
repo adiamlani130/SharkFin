@@ -9,7 +9,7 @@ from sharkfin import data
 from tests import fakes
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ["home", "research", "predictions", "scanner", "portfolio", "strategy_lab", "news", "playbook", "speculation"]
+PAGES = ["home", "research", "predictions", "scanner", "portfolio", "strategy_lab", "news", "speculation"]
 
 RUNNER = """
 import runpy, streamlit as st
@@ -172,22 +172,6 @@ def test_scanner_ranking_check():
     _ok(at)
     assert any("It avoids disasters" in md.value for md in at.markdown)
     assert any("Live record" in md.value for md in at.markdown)
-
-
-def test_playbook_every_view_and_scan():
-    at = _page("playbook")
-    _ok(at)
-    labels = set()
-    for view in ("Dive Zone", "Tech Breakout Rider", "Using both"):
-        at.session_state["pb_view"] = view
-        at.run()
-        _ok(at)
-        labels |= {m.label for m in at.metric}
-        for b in [b for b in at.button if b.key in ("pb_ld_scan", "pb_br_scan", "pb_ld_run", "pb_br_run")]:
-            b.click().run()
-            _ok(at)
-    assert {"Return per year", "Sharpe ratio", "Worst drop"}.issubset(labels)
-    assert not any("TQQQ" in str(getattr(b, "label", "")) for b in at.button)
 
 
 def test_forecast_drivers_change_with_the_timeframe():

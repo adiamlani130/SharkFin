@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sharkfin import (ai, catalysts, data, factors, implied_ui, jumps, leader_dip, levels, live, ratings, risk, sentiment,
+from sharkfin import (ai, catalysts, data, factors, implied_ui, jumps, levels, live, ratings, risk, sentiment,
                       targets, ui, valuation)
 from sharkfin import indicators as ind
 from sharkfin.explain import tip
@@ -146,19 +146,6 @@ def stock_ratings(symbol: str, stock_close: pd.Series, inf_: dict) -> dict:
     out["Shark Score"] = ratings.shark_score(out)
     out.update(sector=secs.get(symbol), n_sector=int((secs == secs.get(symbol)).sum()), n_peers=len(grp))
     return out
-
-
-def dive_zone_status() -> dict:
-    """The stock's Dive Zone checklist (ranked against the S&P 500)."""
-    idx_px, _ = index_panel()
-    ref_gains = leader_dip.six_month_gain(idx_px.ffill()).iloc[-1].dropna() if not idx_px.empty else None
-    mi = live.market_inputs()
-    sec_etf = live.sector_map().get(sym) or leader_dip.GICS_ETF.get(str(inf.get("sector", "")))
-    return leader_dip.stock_status(hist, ref_gains, mkt["Close"] if not mkt.empty else None,
-                                 vix=mi["vix"] if len(mi["vix"]) else None,
-                                 sector_close=mi["etf"][sec_etf] if sec_etf and sec_etf in mi["etf"] else None,
-                                 recent_miss=(leader_dip.missed_recently(ad.get("earnings_dates"), hist.index[-1])
-                                              if isinstance(ad.get("earnings_dates"), pd.DataFrame) else None))
 
 
 def sector_view():
@@ -374,8 +361,6 @@ def zone_study() -> pd.DataFrame:
 
 
 with tabs[1]:
-    with st.spinner("Ranking against the S&P 500…"):
-        ld = dive_zone_status()
     if not np.isfinite(pt["target"]):
         st.info(f"No analyst price target for {sym} right now, so there is no 12-month target or entry range. Yahoo "
                 "sometimes drops the targets for a while: reload in a minute. Small or newly listed companies may have "
@@ -438,10 +423,9 @@ with tabs[1]:
     vr = catalysts.volume_read(hist)
     nxt = f" Next report: {earn['next_date']:%b %d, %Y}." if earn.get("next_date") is not None else ""
     st.markdown(f"<div class='sf-card sf-note'><b>Earnings.</b> {ui.h(earn['note'])}{ui.h(nxt)}<br><b>Insiders.</b> "
-                f"{ui.h(ins['note'])}<br><b>Volume.</b> {ui.h(vr['note'])}<br><b>Dive Zone.</b> {ui.h(ld['label'])}: "
-                f"{ui.h(ld['note'])}</div>", unsafe_allow_html=True)
-    st.caption("Today's swing signals for every stock are on Strategy Playbook. SEC filings, "
-               "8-K events and buybacks are on News Desk → Catalysts.")
+                f"{ui.h(ins['note'])}<br><b>Volume.</b> {ui.h(vr['note'])}</div>",
+                unsafe_allow_html=True)
+    st.caption("SEC filings, 8-K events and buybacks are on News Desk → Catalysts.")
 
 # ---------------------------------------------------------------------------
 # Financials (health scores + statements)
@@ -658,7 +642,6 @@ if ai.available():
                 "quality": {"piotroski": f_score.score if f_score else None, "altman_z": z.score if z else None, **qm},
                 "analysts": analyst, "news_sentiment": news_agg,
                 "price_target": pt, "entry_range": {k: er.get(k) for k in ("low", "high", "status", "pullback")},
-                "dive_zone_swing_signal": {k: ld.get(k) for k in ("label", "note")},
                 "levels": {"resistance": resistance, "support": support},
                 "weekly_trend": weekly,
                 "core_long": {"verdict": core.get("verdict"), "passed": core.get("passed"), "total": core.get("total")},

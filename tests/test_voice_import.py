@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
     ("add ten shares of apple", "add", {"query": "apple", "shares": 10, "price": None}),
     ("buy 2.5 shares of TSLA at $250.50", "add", {"query": "tsla", "shares": 2.5, "price": 250.5}),
     ("add tesla to my watchlist", "watch", {"query": "tesla"}),
-    ("open the playbook", "page", {"page": "app_pages/playbook.py"}),
+    ("open the strategy lab", "page", {"page": "app_pages/strategy_lab.py"}),
     ("show me my portfolio", "page", {"page": "app_pages/portfolio.py"}),
     ("top performers", "page", {"page": "app_pages/scanner.py"}),
     ("read me today's market brief", "brief", {}),

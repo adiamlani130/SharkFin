@@ -14,7 +14,8 @@ from sharkfin.explain import tip
 
 ui.header("Strategy Lab",
           "Start from one of four well-known strategies or build your own from indicators, then see how it would have "
-          "traded. Signals use the day's close and fill at the next open, and every trade pays costs.")
+          "traded. Signals use the day's close and fill at the next open, and every trade pays costs. The last tab "
+          "backtests Dive Zone, SharkFin's researched dip-buying system, as a yardstick.")
 
 c1, c2, c3 = st.columns([3, 2, 2], vertical_alignment="bottom")
 with c1:
@@ -179,7 +180,7 @@ def basket_card(s_: dict):
 
 
 # ---------------------------------------------------------------------------
-tabs = st.tabs(["Build and test", "Compare strategies", "Dive Zone (S&P 500)"])
+tabs = st.tabs(["Build and test", "Compare strategies", "Compare with Dive Zone"])
 
 def build_tab():
     ui.note(f"<b>How the test works.</b> It uses one bar per trading day: the rules are checked "
@@ -496,14 +497,20 @@ def leader_dip_run(universe: str, years: str, cash: str, slots: int, cost_bps: f
 
 
 def leader_dip_tab():
+    st.markdown(
+        "<div class='sf-card'><div class='row'><b>A yardstick for your own rules.</b> Dive Zone is the dip-buying "
+        "system from SharkFin's research, kept here for comparison: backtest it the same way as the rules you build "
+        "(same costs, same year-by-year settings) and see whether yours does better. It is not a signal service.</div>"
+        "</div>", unsafe_allow_html=True)
     ui.note(
-        "<b>Dive Zone</b>, SharkFin's swing system (signals on the Strategy Playbook). It buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
+        "<b>Dive Zone</b> buys a sharp two-day drop (2-day RSI under 10) in a stock that is above its 200-day average and "
         "among the 30% strongest in the S&amp;P 500 over 6 months, if it has at least one quality point (a deep dip, a "
         "stock well off its high, a sector selloff or VIX above 20), and it has not missed earnings estimates in "
         "the last 30 trading days, with a limit order 3% under the signal close. It "
         "sells at a profit target of the signal close + 1.5 ATR, or at the next open once the 2-day RSI closes above 70, "
         "the stock closes under its 200-day, or 10 days pass. It opens trades while SPY is above its 200-day or VIX is "
-        "above 25, holds 7 at a time, and parks idle cash in SPY. Strategy Playbook explains why it works.",
+        "above 25, holds 7 at a time, and parks idle cash in SPY. The idea: strong stocks that fall hard for a day or "
+        "two, with no bad news on earnings, tend to bounce back within a week or two.",
         "ⓘ The Dive Zone rules")
     q = st.columns(4)
     universe = q[0].selectbox("Stocks", ["S&P 500", "Nasdaq-100"], key="ld_uni", persist_state="session")

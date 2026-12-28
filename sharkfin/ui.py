@@ -200,18 +200,6 @@ button:focus-visible, a:focus-visible {outline: 2px solid var(--sf-link) !import
 [data-testid="stCaptionContainer"] {color: var(--sf-muted);}
 [data-testid="stAlert"] {border-radius: 10px;}
 .sf-tape {white-space: nowrap; overflow: hidden; border-bottom: 1px solid var(--sf-line); padding: 6px 0 10px 0; margin-bottom: 8px;}
-/* ---------- strategy playbook ---------- */
-.sf-strats {display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .7rem; margin-bottom: .6rem;}
-@container (max-width: 1000px) {.sf-strats {grid-template-columns: repeat(2, minmax(0, 1fr));}}
-@container (max-width: 560px) {.sf-strats {grid-template-columns: minmax(0, 1fr);}}
-.sf-strat {background: var(--sf-panel); border: 1px solid var(--sf-line); border-radius: 10px; padding: 14px 16px;}
-.sf-strat .nm {font-weight: 600; color: var(--sf-text); font-size: .98rem;}
-.sf-strat .tg {color: var(--c); font-size: .78rem; font-weight: 500; margin-top: 2px;}
-.sf-strat .big {font-size: 1.65rem; font-weight: 500; color: var(--sf-strong); letter-spacing: -0.02em; margin-top: 8px;
-  font-variant-numeric: tabular-nums;}
-.sf-strat .big span {font-size: .8rem; color: var(--sf-muted); font-weight: 400;}
-.sf-strat .sub {color: var(--sf-soft); font-size: .8rem;}
-.sf-strat .bl {color: var(--sf-muted); font-size: .8rem; margin-top: 8px; line-height: 1.5;}
 .sf-steps {margin: 8px 0 0 0; padding-left: 1.2rem; font-size: .88rem; color: var(--sf-body); line-height: 1.6;}
 .sf-steps li {margin-bottom: 6px;} .sf-steps b {color: var(--sf-text);}
 
@@ -269,8 +257,8 @@ html {scroll-behavior: smooth;}
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] {
   animation: sf-fade .25s ease both;}
 .sf-rise {animation: sf-fade .25s ease both;}
-.sf-card, .sf-hero, .sf-strat, [data-testid="stMetric"] {transition: border-color .2s ease, background-color .3s ease;}
-.sf-card:hover, .sf-strat:hover {border-color: var(--sf-line-hover);}
+.sf-card, .sf-hero, [data-testid="stMetric"] {transition: border-color .2s ease, background-color .3s ease;}
+.sf-card:hover {border-color: var(--sf-line-hover);}
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-pills"],
 [data-testid="stBaseButton-segmented_control"], [data-testid="stBaseButton-pillsActive"],
 [data-testid="stBaseButton-segmented_controlActive"] {
@@ -779,21 +767,18 @@ def alerts_box():
         topic = st.text_input("Your private topic", cfg["topic"], key="sf_ntfy_topic",
                               help="Works like a password: anyone who knows it can read your alerts. Keep it long and random.")
         st.code(topic, language=None)
-        c = st.columns(3)
-        sig = c[0].toggle("New Dive Zone / Breakout buys", cfg["signals"], key="sf_al_sig")
-        hold = c[1].toggle("Exit signals on my holdings", cfg["holdings"], key="sf_al_hold")
-        thr = c[2].toggle("Threat level rises or is HIGH", cfg["threat"], key="sf_al_thr")
-        c = st.columns(3)
+        c = st.columns(2)
         mine = c[0].toggle("My Strategy Lab rules", cfg["mine"], key="sf_al_mine",
                            help="Buy / sell readings from the strategy you saved in Strategy Lab, on your watchlist and holdings.")
-        earn = c[1].toggle("Earnings tomorrow on my holdings", cfg["earnings"], key="sf_al_earn")
-        shark = c[2].toggle("Shark list changes (monthly)", cfg["shark"], key="sf_al_shark")
+        thr = c[1].toggle("Threat level rises or is HIGH", cfg["threat"], key="sf_al_thr")
+        c = st.columns(2)
+        earn = c[0].toggle("Earnings tomorrow on my holdings", cfg["earnings"], key="sf_al_earn")
+        shark = c[1].toggle("Shark list changes (monthly)", cfg["shark"], key="sf_al_shark")
         b = st.columns(2)
         if b[0].button("Save alerts", type="primary", key="sf_al_save"):
             if not alerts.valid_topic(topic):
                 st.error("Use 16-64 letters, numbers, - or _.")
-            elif _save("alerts", [{"topic": topic, "signals": sig, "holdings": hold, "threat": thr,
-                                              "mine": mine, "earnings": earn, "shark": shark}]):
+            elif _save("alerts", [{"topic": topic, "threat": thr, "mine": mine, "earnings": earn, "shark": shark}]):
                 st.success("Saved. You'll get alerts after the next close.")
         if b[1].button("Send a test", key="sf_al_test"):
             ok = alerts.send(topic, "SharkFin test", "Alerts are working. You'll hear from SharkFin after the close.")
@@ -887,7 +872,7 @@ def voice_box():
                 st.write_stream(ai.stream_answer(q))
             else:
                 st.caption("Try: \u201cforecast NVDA for a month\u201d, \u201cadd 10 shares of Apple at 180\u201d, "
-                           "\u201copen the playbook\u201d or \u201cread me today's market brief\u201d. Open questions "
+                           "\u201copen the strategy lab\u201d or \u201cread me today's market brief\u201d. Open questions "
                            "need the AI analyst (an Anthropic API key).")
         if st.button("Today's market brief", key="sf_brief_btn", width="stretch"):
             ss._sf_brief_text = voice.brief_text(ss.get("portfolio"))

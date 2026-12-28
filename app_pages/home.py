@@ -170,8 +170,8 @@ if mood or gx:
                                      "model gets from the last two years of prices. Calm = options charge less than usual "
                                      "against history (bottom quarter of past days); Nervous = top quarter; Fearful = top "
                                      "tenth. It describes the "
-                                     "mood only: tested from 1992 to 2026 as a buy/sell signal and as a filter on Dive "
-                                     "Zone and Breakout Rider, it added nothing beyond the VIX itself. The GEX line "
+                                     "mood only: tested from 1992 to 2026 as a buy/sell signal and as a filter on "
+                                     "swing strategies, it added nothing beyond the VIX itself. The GEX line "
                                      "adds SqueezeMetrics' dealer-gamma estimate: it says how big the next day's move "
                                      "tends to be next to what the VIX prices, not which way it goes.")
     cells = []
@@ -195,7 +195,7 @@ if mood or gx:
                        "against the year before it only, then compared with the next day's move. Tested out of sample: "
                        "the bands were set on 2012-2020 and held in 2021-2026 (bottom fifth 0.72x the VIX's priced move "
                        "and 7.1% odds of a 2% drop, top fifth 0.48x and 0.8%). It is a size signal, not a direction "
-                       "signal: GEX as a buy/sell rule or as a filter on Dive Zone and Breakout Rider did not help.")
+                       "signal: GEX as a buy/sell rule or as a filter on swing strategies did not help.")
             st.dataframe(gex.band_table(s_), hide_index=True, width="stretch")
 
 # ---- Sector rotation ---------------------------------------------------------
@@ -257,18 +257,12 @@ with left:
             wdf = pd.DataFrame(rows)
             nxt = threat.next_earnings(data.infos(tuple(wl)))
             wdf["Next report"] = [nxt[s].strftime("%b %d") if s in nxt else "" for s in wdf["Symbol"]]
-            sig = live.watch_signals(tuple(wl))
-            wdf["Signal"] = [(sig or {}).get(s, "") for s in wdf["Symbol"]]
             st.dataframe(wdf, hide_index=True, width="stretch", column_config={
                 "Price": st.column_config.NumberColumn(format="$%.2f"),
                 "1D": st.column_config.NumberColumn(format="percent"),
                 "1M": st.column_config.NumberColumn(format="percent"),
                 "Trend": st.column_config.LineChartColumn("2 months", width="small"),
-                "Signal": st.column_config.TextColumn(help="Today's Dive Zone and Tech Breakout Rider readings at the "
-                                                           "last close: a buy signal, or an exit reading if you hold it."),
             })
-            if sig is None:
-                st.caption("Strategy signals appear here once today's scan of the S&P 500 finishes (about a minute).")
     else:
         st.info("Your watchlist is empty. Add stocks from Research or the Portfolio page.")
     mine = st.session_state.get("my_strategy") or mystrategy.saved(ui.load_list(mystrategy.LIST))

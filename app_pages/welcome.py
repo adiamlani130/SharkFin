@@ -83,7 +83,7 @@ if LOGO.exists():
 st.markdown(
     "<div class='sf-land'><h1>Swim with the market, not against it.</h1>"
     "<p>SharkFin checks the S&amp;P 500 every trading day: how the market is trending, which stocks are leading, "
-    "and when its two tested swing strategies say buy or sell.</p></div>",
+    "and how your own trading rules would have done, tested without hindsight.</p></div>",
     unsafe_allow_html=True)
 
 who = store.identity()
@@ -109,7 +109,7 @@ with st.container(key="sf-cta", horizontal=True):
     with st.container(key="sf-go", width="content"):
         st.page_link("app_pages/home.py", label="Open the dashboard")
     with st.container(key="sf-pb", width="content"):
-        st.page_link("app_pages/playbook.py", label="See the strategy playbook")
+        st.page_link("app_pages/strategy_lab.py", label="Open the strategy lab")
     with st.container(key="sf-sp", width="content"):
         st.page_link("app_pages/speculation.py", label="Speculation radar")
 
